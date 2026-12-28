@@ -1,0 +1,67 @@
+/** Works out which NDEX reports to export next. Dates are "YYYY-MM-DD", months "YYYY-MM". */
+import { monthName, monthNumber } from "../retirement/months";
+
+export interface SavedReports {
+  /** Last day covered by an imported activity report, or empty. */
+  coveredTo: string;
+  /** Months with a return printed by NDEX. */
+  months: string[];
+  /** Date of the newest position report. */
+  positionDate: string | null;
+}
+
+export interface ReportNeeded {
+  report: "activity" | "position" | "performance";
+  /** Only an activity report has a first day. Without one yet, it is the day the accounts were opened. */
+  from: string | null;
+  to: string;
+  have: boolean;
+}
+
+export interface MonthlyStatus {
+  /** The month the list below is about. */
+  month: string;
+  /** True when the month has ended and a report is missing. */
+  due: boolean;
+  /** First day the month's reports are complete. */
+  availableFrom: string;
+  reports: ReportNeeded[];
+}
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const utc = (month: string, day: number) => { const [y, m] = month.split("-").map(Number) as [number, number]; return new Date(Date.UTC(y, m - 1, day)); };
+const next = (month: string) => monthName(monthNumber(month) + 1);
+export const lastDay = (month: string): string => iso(utc(next(month), 0));
+
+/** NDEX values the last business day, so a report ending on it is complete even if the month runs on. */
+export function lastWeekday(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return iso(d);
+}
+
+export const weekdayBefore = (date: string): string => lastWeekday(iso(new Date(Date.parse(date) - 86_400_000)));
+
+/** Whether prices up to the first day also give the value on the second. One weekday without any can be a holiday, but not two. */
+export const reaches = (priced: string, date: string): boolean => priced >= weekdayBefore(lastWeekday(date));
+
+/** Today's date where the user is. */
+export function localToday(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function monthlyStatus(saved: SavedReports, today: string): MonthlyStatus {
+  const reportsFor = (month: string): ReportNeeded[] => {
+    const [enough, to] = [lastWeekday(lastDay(month)), lastDay(month)];
+    return [
+      // Starting at a month's first day overlaps the last import, which catches NDEX's later corrections.
+      { report: "activity", from: saved.coveredTo && `${saved.coveredTo.slice(0, 7) < month ? saved.coveredTo.slice(0, 7) : month}-01` || null, to, have: saved.coveredTo >= enough },
+      { report: "position", from: null, to, have: (saved.positionDate ?? "") >= enough },
+      { report: "performance", from: null, to, have: saved.months.includes(month) },
+    ];
+  };
+  const ended = monthName(monthNumber(today.slice(0, 7)) - 1);
+  const missing = reportsFor(ended).some((r) => !r.have);
+  const month = missing ? ended : next(ended);
+  return { month, due: missing, availableFrom: `${next(month)}-01`, reports: reportsFor(month) };
+}

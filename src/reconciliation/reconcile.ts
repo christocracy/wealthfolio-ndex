@@ -1,0 +1,210 @@
+import Decimal from "decimal.js";
+import type { ActivityReport, PositionFigures, PositionReport } from "../ingestion/types";
+import { securityKey, securityLabel, type NormalizationResult, type Venue } from "../normalization/types";
+import { asPrinted, householdUnits, replay, type LedgerState } from "./ledger";
+
+export interface Check {
+  id: string;
+  label: string;
+  expected: string;
+  actual: string;
+  difference: string;
+  /** Agrees to the last digit. */
+  exact: boolean;
+  /** Agrees, or differs by no more than the rounding the source allows. */
+  ok: boolean;
+}
+
+export interface CheckGroup {
+  id: string;
+  title: string;
+  /** What agreement proves, and what it does not. */
+  note: string;
+  checks: Check[];
+}
+
+export const passed = (g: CheckGroup): boolean => g.checks.every((c) => c.ok);
+
+function check(id: string, label: string, expected: Decimal, actual: Decimal, tolerance: Decimal.Value = 0): Check {
+  const difference = actual.minus(expected);
+  return {
+    id, label, expected: expected.toFixed(), actual: actual.toFixed(),
+    difference: difference.toFixed(), exact: difference.isZero(), ok: difference.abs().lte(tolerance),
+  };
+}
+
+/** Opening cash plus every raw row must equal closing cash, to the cent. */
+export function reconcileRawCash(report: ActivityReport): CheckGroup {
+  return {
+    id: "raw-cash", title: "Cash, as printed",
+    note: "Opening balance plus every row equals the closing balance. Proves no row was missed or misread.",
+    checks: report.accounts.map((a) => check(
+      a.accountId, `${a.label} (${a.accountId}) ${a.currency}`, new Decimal(a.closingCash),
+      a.rows.reduce((s, r) => s.plus(r.amount), new Decimal(a.openingCash)))),
+  };
+}
+
+/** The same balances again, from the activities that will be imported. */
+export function reconcileNormalizedCash(report: ActivityReport, state: LedgerState): CheckGroup {
+  return {
+    id: "normalized-cash", title: "Cash, as imported",
+    note: "Replays the activities to be imported under Wealthfolio's rules. Proves the mapping kept every cent.",
+    checks: report.accounts.map((a) => check(
+      a.accountId, `${a.label} (${a.accountId}) ${a.currency}`, new Decimal(a.closingCash),
+      state.cash.get(a.accountId) ?? new Decimal(0))),
+  };
+}
+
+/** Units per account from raw rows against units per account after mapping. */
+export function reconcileAccountUnits(
+  report: ActivityReport, state: LedgerState, openingUnits: LedgerState["units"] = new Map(),
+): CheckGroup {
+  const checks: Check[] = [];
+  for (const a of report.accounts) {
+    const raw = new Map<string, Decimal>();
+    for (const r of a.rows)
+      if (r.symbol && r.quantity) raw.set(r.symbol, (raw.get(r.symbol) ?? new Decimal(0)).plus(r.quantity));
+    for (const [key, units] of openingUnits.get(a.accountId) ?? []) {
+      const symbol = symbolOf(key);
+      raw.set(symbol, (raw.get(symbol) ?? new Decimal(0)).plus(units));
+    }
+    const mapped = new Map<string, Decimal>();
+    for (const [key, units] of state.units.get(a.accountId) ?? [])
+      mapped.set(symbolOf(key), (mapped.get(symbolOf(key)) ?? new Decimal(0)).plus(units));
+    for (const symbol of new Set([...raw.keys(), ...mapped.keys()])) {
+      const actual = mapped.get(symbol) ?? new Decimal(0);
+      const row = check(`${a.accountId}:${symbol}`, `${symbol} in ${a.label} (${a.accountId})`, raw.get(symbol) ?? new Decimal(0), actual);
+      // A negative balance means a purchase or transfer is missing.
+      checks.push(actual.isNegative() && !actual.isZero() ? { ...row, ok: false } : row);
+    }
+  }
+  return {
+    id: "account-units", title: "Units by account",
+    note: "The position report has no account detail, so this compares printed rows with imported ones, and rejects negative holdings.",
+    checks,
+  };
+}
+
+const symbolOf = (key: string): string => key.slice(0, key.lastIndexOf("@"));
+
+/** A CAD price means a Toronto listing; a US-dollar one is US unless it is a ".U" unit. */
+export function positionVenue(symbol: string, priceCurrency: string): Venue {
+  return priceCurrency === "CAD" || symbol.endsWith(".U") ? "CA" : "US";
+}
+
+export function reconcileHouseholdUnits(positions: PositionReport, state: LedgerState): CheckGroup {
+  const actual = householdUnits(state);
+  const expected = new Map(positions.positions.map((p) => [
+    securityKey({ symbol: p.symbol, venue: positionVenue(p.symbol, p.priceCurrency) }), new Decimal(p.quantity)]));
+  const keys = [...new Set([...expected.keys(), ...actual.keys()])].sort();
+  return {
+    id: "household-units", title: "Units held by the household",
+    note: "Units rebuilt from transactions against the position report. Securities no longer held must come to zero.",
+    checks: keys.map((k) => check(k, securityLabel(k),
+      expected.get(k) ?? new Decimal(0), actual.get(k) ?? new Decimal(0))),
+  };
+}
+
+/** Cash by currency, converted at the report's own rate, against its cash lines. */
+export function reconcileHouseholdCash(
+  positions: PositionReport, activity: ActivityReport, state: LedgerState,
+): CheckGroup {
+  return {
+    id: "household-cash", title: "Cash held by the household",
+    note: "Cash rebuilt from transactions, in CAD at the position report's exchange rate.",
+    checks: positions.cash.map((line) => {
+      const native = activity.accounts
+        .filter((a) => a.currency === line.currency)
+        .reduce((s, a) => s.plus(state.cash.get(a.accountId) ?? 0), new Decimal(0));
+      return check(line.currency, line.description, new Decimal(line.marketValue),
+        native.times(rateToBase(positions, line.currency)).toDecimalPlaces(2));
+    }),
+  };
+}
+
+/**
+ * Arithmetic inside the position report itself. NDEX rounds before it adds up
+ * accounts, so a printed line can differ from its share of a total by a cent.
+ * One cent per line is allowed, and the difference stays visible.
+ */
+export const CENT = new Decimal("0.01");
+
+export function reconcilePositionReport(report: PositionReport): CheckGroup {
+  const checks: Check[] = [];
+  const add = (field: "marketValue" | "bookValue" | "unrealizedGain", lines: PositionFigures[]) =>
+    lines.reduce((t, d) => t.plus(d[field]), new Decimal(0));
+  const details = [...report.positions, ...report.cash];
+  for (const p of report.positions)
+    checks.push(check(`value:${p.symbol}`, `${p.symbol}: units × price × rate`, new Decimal(p.marketValue),
+      new Decimal(p.quantity).times(p.price).times(rateToBase(report, p.priceCurrency)).toDecimalPlaces(2), CENT));
+  for (const s of report.subtotals) {
+    const lines = details.filter((d) => d.classification === s.classification);
+    checks.push(
+      check(`market:${s.classification}`, `${s.classification}: market value`, new Decimal(s.marketValue), add("marketValue", lines), CENT.times(lines.length)),
+      check(`book:${s.classification}`, `${s.classification}: book value`, new Decimal(s.bookValue), add("bookValue", lines), CENT.times(lines.length)));
+  }
+  const totals = { marketValue: "Total market value", bookValue: "Total book value", unrealizedGain: "Total unrealized gain" };
+  for (const field of ["marketValue", "bookValue", "unrealizedGain"] as const)
+    checks.push(check(`total:${field}`, totals[field], new Decimal(report.total[field]), add(field, details), CENT.times(details.length)));
+  return {
+    id: "position-arithmetic", title: "Position report arithmetic",
+    note: "Positions add up to their class subtotals and to the total, with subtotals kept out of the sum.",
+    checks,
+  };
+}
+
+/** What is already in Wealthfolio must match where this report starts. */
+export function reconcileContinuity(report: ActivityReport, stored: LedgerState | undefined): CheckGroup {
+  return {
+    id: "continuity", title: "Opening balances",
+    note: "Cash already imported up to the day before this report, against its opening balances. If they differ, something before it is missing or was changed.",
+    checks: report.accounts.map((a) => check(
+      a.accountId, `${a.label} (${a.accountId}) ${a.currency}`, new Decimal(a.openingCash),
+      stored?.cash.get(a.accountId) ?? new Decimal(0))),
+  };
+}
+
+export function rateToBase(report: PositionReport, currency: string): Decimal {
+  if (currency === report.header.currency) return new Decimal(1);
+  const rate = report.exchangeRates.find((r) => r.from === currency && r.to === report.header.currency);
+  if (!rate) throw new Error(`The position report gives no ${currency} exchange rate`);
+  return new Decimal(rate.rate);
+}
+
+export interface Reconciliation {
+  groups: CheckGroup[];
+  /** True when nothing contradicts the source reports. */
+  ok: boolean;
+  /** Checks that could not run, and why. */
+  skipped: string[];
+}
+
+export function reconcile(input: {
+  activity: ActivityReport;
+  normalized: NormalizationResult;
+  positions?: PositionReport;
+  /** Activities already imported, replayed up to the report's opening date. */
+  stored?: LedgerState;
+}): Reconciliation {
+  const { activity, normalized, positions } = input;
+  const skipped: string[] = [];
+  const state = replay(normalized.activities.map(asPrinted), {
+    cash: new Map(activity.accounts.map((a) => [a.accountId, new Decimal(a.openingCash)])),
+    units: input.stored?.units,
+  });
+  const groups = [
+    reconcileContinuity(activity, input.stored),
+    reconcileRawCash(activity),
+    reconcileNormalizedCash(activity, state),
+    reconcileAccountUnits(activity, state, input.stored?.units),
+  ];
+  if (!positions) skipped.push("Household units and cash: no position report was provided");
+  else {
+    groups.push(reconcilePositionReport(positions));
+    if (positions.header.periodEnd === activity.header.periodEnd)
+      groups.push(reconcileHouseholdUnits(positions, state), reconcileHouseholdCash(positions, activity, state));
+    else skipped.push(
+      `Household units and cash: the position report is dated ${positions.header.periodEnd} but the activity report ends ${activity.header.periodEnd}`);
+  }
+  return { groups, skipped, ok: groups.every(passed) && normalized.unknown.length === 0 };
+}

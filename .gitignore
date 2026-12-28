@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.zip
+.DS_Store
+# Never commit financial documents or anything derived from them.
+private/
+data/
+*.pdf
+*.csv
+*.xls*
+ndex-analytics*.json
+# Wealthfolio's own database and backups.
+*.db
+*.db-*
+*.wfbackup
+*.wfrec

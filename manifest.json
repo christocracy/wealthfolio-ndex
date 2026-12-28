@@ -1,0 +1,151 @@
+{
+  "id": "ndex-importer",
+  "name": "NDEX Importer",
+  "version": "0.5.1",
+  "description": "Imports NDEX Systems PDF reports each month, reconciles them to the cent, checks returns, compares simulated benchmarks, and projects your retirement.",
+  "author": "Local",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.14.1",
+  "minWealthfolioVersion": "3.14.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [
+      {
+        "id": "ndex-importer"
+      },
+      {
+        "id": "ndex-performance",
+        "path": "performance"
+      },
+      {
+        "id": "ndex-retirement",
+        "path": "retirement"
+      }
+    ],
+    "links": {
+      "sidebar": [
+        {
+          "id": "ndex-importer",
+          "route": "ndex-importer",
+          "label": "NDEX Importer",
+          "icon": "squares-four",
+          "order": 100
+        },
+        {
+          "id": "ndex-performance",
+          "route": "ndex-performance",
+          "label": "NDEX Performance",
+          "icon": "chart-line",
+          "order": 101
+        },
+        {
+          "id": "ndex-retirement",
+          "route": "ndex-retirement",
+          "label": "Retirement",
+          "icon": "target",
+          "order": 102
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@wealthfolio/addon-sdk": "^3.14.1",
+    "@wealthfolio/ui": "^3.14.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": [
+        "getAll",
+        "create"
+      ],
+      "purpose": "Match NDEX accounts to Wealthfolio accounts and create the missing ones"
+    },
+    {
+      "category": "activities",
+      "functions": [
+        "getAll",
+        "checkImport",
+        "import",
+        "saveMany",
+        "getTransferPair",
+        "linkTransfer",
+        "unlinkTransfer"
+      ],
+      "purpose": "Find what is already imported, import new activities, link transfers, and undo an import"
+    },
+    {
+      "category": "quotes",
+      "functions": [
+        "getHistory"
+      ],
+      "purpose": "Read the prices Wealthfolio downloaded, to value your holdings"
+    },
+    {
+      "category": "portfolio",
+      "functions": [
+        "getHistoricalValuations",
+        "getLatestValuations"
+      ],
+      "purpose": "Show Wealthfolio's own month-end totals next to NDEX's, and read what each account is worth today for the retirement page"
+    },
+    {
+      "category": "currency",
+      "functions": [
+        "getRatesForDates"
+      ],
+      "purpose": "Use Wealthfolio's exchange rates when the Bank of Canada cannot be reached"
+    },
+    {
+      "category": "network",
+      "functions": [
+        "request"
+      ],
+      "purpose": "Download the Bank of Canada's daily US-dollar rates, which needs only a date range, and benchmark prices from Yahoo Finance, which needs only a ticker and a date range"
+    },
+    {
+      "category": "alternative-assets",
+      "functions": [
+        "getAll"
+      ],
+      "purpose": "Offer the house and mortgage you recorded in Wealthfolio as starting values for the retirement page"
+    },
+    {
+      "category": "market-data",
+      "functions": [
+        "sync"
+      ],
+      "purpose": "Ask Wealthfolio to download new prices for the securities in your NDEX accounts, after an import"
+    },
+    {
+      "category": "events",
+      "functions": [
+        "onSyncStart",
+        "onUpdateComplete",
+        "onUpdateError"
+      ],
+      "purpose": "Know when Wealthfolio starts and finishes downloading prices"
+    },
+    {
+      "category": "files",
+      "functions": [
+        "openSaveDialog"
+      ],
+      "purpose": "Save the analytics file for an AI assistant, only when you choose to"
+    }
+  ],
+  "network": {
+    "allowedHosts": [
+      "www.bankofcanada.ca",
+      "query1.finance.yahoo.com"
+    ]
+  },
+  "keywords": [
+    "wealthfolio",
+    "addon",
+    "ndex",
+    "import"
+  ]
+}
