@@ -30,7 +30,7 @@ In Wealthfolio:
 
 1. The first time you open it, choose your region first, then check that the currency is CAD. The region can change it, and the retirement page needs CAD.
 2. Open Settings, then Add-ons, and choose **Install from file**. It is a plus icon once you have another add-on.
-3. Pick `dist/ndex-importer-0.5.3.zip`, tick both boxes under **Network hosts**, and choose **Approve & install**. Wealthfolio warns about extensive access, because the add-on reads and writes your accounts.
+3. Pick `dist/ndex-importer-0.5.4.zip`, tick both boxes under **Network hosts**, and choose **Approve & install**. Wealthfolio warns about extensive access, because the add-on reads and writes your accounts.
 
 To update, install the new zip over the old version. **Do not remove the add-on first.** That deletes its import history, so earlier imports can no longer be undone, and your retirement plan.
 
