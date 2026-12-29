@@ -6,7 +6,7 @@ import { commitImport, planImport, undoImport } from "../../src/persistence/impo
 import { dyingHost } from "../support/cut-off";
 import { FakeHost } from "../support/fake-host";
 import { savedReports } from "../../src/persistence/valuation-service";
-import { activityPdf, performancePdf, positionPdf, type AccountSpec, type MonthSpec } from "../support/ndex-pdf";
+import { activityPdf, performancePdf, positionPdf, type AccountSpec, type MonthSpec, type Row } from "../support/ndex-pdf";
 import { account, accounts, activity, positions } from "../support/scenario";
 
 const reports = async (specs: AccountSpec[] = accounts(), over = {}) => [
@@ -52,86 +52,64 @@ describe("import", () => {
     expect(host.rows).toHaveLength(count);
   });
 
-  it("adds only the new rows of an overlapping report", async () => {
-    // January first, then February with its own opening balances and one overlapping day range.
-    const split = (keep: (d: string) => boolean, openings?: AccountSpec[]) => accounts().map((a, i) =>
-      account(a.id, a.label, a.currency, a.rows.filter((r) => keep(r[0])), openings?.[i]!.closing));
-    const january = split((d) => d < "2030/02/01");
+  it("adds only the new rows of the next report", async () => {
+    const january = accounts().map((a) => account(a.id, a.label, a.currency, a.rows.filter((r) => r[0] < "2030/02/01")));
     await commitImport(host, await planImport(host, await reports(january, { end: "January 31, 2030", closingDate: "2030/01/31" })), undefined, later());
     const before = host.rows.length;
-
-    const untilMid = split((d) => d < "2030/01/16");
-    const overlapping = split((d) => d >= "2030/01/16", untilMid);
-    const plan = await planImport(host, await reports(overlapping, { start: "January 16, 2030", openingDate: "2030/01/15" }));
-    expect(plan.blockers).toEqual([]);
-    expect(plan.alreadyPresent).toBeGreaterThan(0);
+    const plan = await planImport(host, await reports());
+    expect([plan.blockers, plan.alreadyPresent]).toEqual([[], before]);
     expect((await commitImport(host, plan, undefined, later())).verified).toBe(true);
     expect(host.rows.length).toBe(before + plan.toCreate.length);
     expect(host.rows).toHaveLength((await planImport(new FakeHost(), await reports())).toCreate.length);
   });
 
-  it.each([["trade", 0], ["settlement", 1]] as const)("continues over a trade that settles next month, when reports go by %s date", async (_, column) => {
+  it("refuses a report that starts later than the first one, although no cash is missing", async () => {
+    // 1,000.00 comes in every month and is spent to the cent, so each month opens and closes with nothing.
+    const booked = (n: string): AccountSpec["rows"] => [
+      [`2030/${n}/10`, `2030/${n}/10`, "", "EFT", "ETIN", "", "1,000.00"], [`2030/${n}/10`, `2030/${n}/11`, "ZCS", "BMO SHORT CORP BD", "BUY", "100", "-1,000.00"],
+    ];
+    const from = async (start: string, openingDate: string, ...months: string[]) => planImport(host, await reports([account("9ZZ1D", "Cash-D", "CAD", months.flatMap(booked))],
+      { start, openingDate, end: "March 31, 2030", closingDate: "2030/03/31" }));
+    await commitImport(host, await planImport(host, await reports([account("9ZZ1D", "Cash-D", "CAD", booked("01"))], { end: "January 31, 2030", closingDate: "2030/01/31" })), undefined, later());
+    const refused = (start: string) => [`This report starts on ${start}. Export it again from 2030-01-01, because NDEX can still change older activities`];
+    // The last one lacks February. The one before it overlaps, and the first starts only a day late.
+    for (const [plan, start] of [[await from("January 2, 2030", "2030/01/01", "01", "02", "03"), "2030-01-02"], [await from("January 16, 2030", "2030/01/15", "02", "03"), "2030-01-16"],
+      [await from("March 1, 2030", "2030/02/28", "03"), "2030-03-01"]] as const) {
+      expect(plan).toMatchObject({ blockers: refused(start), toCreate: [], toReplace: [] });
+      await expect(commitImport(host, plan)).rejects.toThrow(refused(start)[0]);
+    }
+    expect((await commitImport(host, await from("January 1, 2030", "2029/12/31", "01", "02", "03"), undefined, later())).verified).toBe(true);
+    expect(host.rows).toHaveLength(6);
+  });
+
+  it.each([["trade", 0], ["settlement", 1]] as const)("continues with a trade that settles next month, when reports go by %s date", async (_, column) => {
     const rows: AccountSpec["rows"] = [
       ["2030/01/10", "2030/01/10", "", "EFT", "ETIN", "", "500.00"],
       ["2030/01/20", "2030/01/21", "ZCS", "BMO SHORT CORP BD", "BUY", "5", "-70.00"],
       ["2030/01/31", "2030/02/01", "ZCS", "BMO SHORT CORP BD", "BUY", "10", "-140.00"],
       ["2030/02/12", "2030/02/13", "ZCS", "BMO SHORT CORP BD", "SELL", "-15", "215.00"],
     ];
-    const part = async (from: string, to: string, over = {}) => {
-      const cash = rows.filter((r) => r[column] < from).reduce((s, r) => s + Number(r[6]), 0);
-      return reports([account("9ZZ1D", "Cash-D", "CAD", rows.filter((r) => r[column] >= from && r[column] <= to), cash.toFixed(2))], over);
-    };
-    await commitImport(host, await planImport(host, await part("2030/01/01", "2030/01/31", { end: "January 31, 2030", closingDate: "2030/01/31" })), undefined, later());
-    const february = () => part("2030/02/01", "2030/02/28", { start: "February 1, 2030", openingDate: "2030/01/31" });
-    const plan = await planImport(host, await february());
-    expect(plan.blockers).toEqual([]);
+    const until = (to: string, over = {}) => reports([account("9ZZ1D", "Cash-D", "CAD", rows.filter((r) => r[column] <= to))], over);
+    const january = () => until("2030/01/31", { end: "January 31, 2030", closingDate: "2030/01/31" });
+    await commitImport(host, await planImport(host, await january()), undefined, later());
+    const plan = await planImport(host, await until("2030/02/28"));
+    expect(plan).toMatchObject({ blockers: [], alreadyPresent: 3 - column });
     expect((await commitImport(host, plan, undefined, later())).verified).toBe(true);
     expect(host.rows).toHaveLength(4);
-    // The next report overlaps this one, and now the straddling trade is already stored.
-    expect(await planImport(host, await february())).toMatchObject({ blockers: [], toCreate: [], alreadyPresent: 1 + column });
-    // A shorter report again: what it rightly leaves out has not vanished.
-    const again = await planImport(host, await part("2030/01/01", "2030/01/31", { end: "January 31, 2030", closingDate: "2030/01/31" }));
+    // January again: what it rightly leaves out has not vanished.
+    const again = await planImport(host, await january());
     expect(again).toMatchObject({ blockers: [], toCreate: [] });
     expect((await commitImport(host, again, undefined, later())).verified).toBe(true);
   });
 
-  it("continues over a trade that settles next month although NDEX booked something else late", async () => {
-    const cash = (rows: AccountSpec["rows"], opening: string, over = {}) => reports([account("9ZZ1D", "Cash-D", "CAD", rows, opening)], over);
-    // January counts the trade. A deposit with a date of January shows up only in February.
-    await commitImport(host, await planImport(host, await cash([["2030/01/20", "2030/01/20", "", "EFT", "ETIN", "", "100.00"], ["2030/01/31", "2030/02/01", "ZCS", "BMO SHORT CORP BD", "BUY", "5", "-70.00"]],
-      "0.00", { end: "January 31, 2030", closingDate: "2030/01/31" })), undefined, later());
-    const plan = await planImport(host, await cash([["2030/01/25", "2030/02/05", "", "EFT", "ETIN", "", "25.00"]], "30.00", { start: "February 1, 2030", openingDate: "2030/01/31" }));
-    expect((await commitImport(host, plan, undefined, later())).verified).toBe(true);
-  });
-
-  it("stops when a report between two others was never imported, although no cash is missing", async () => {
-    // 1,000.00 comes in every month and is spent to the cent, so each month opens and closes with nothing.
-    const month = (n: string, start: string, end: string, opening: string, closing: string) => reports([account("9ZZ1D", "Cash-D", "CAD", [
-      [`2030/${n}/10`, `2030/${n}/10`, "", "EFT", "ETIN", "", "1,000.00"], [`2030/${n}/10`, `2030/${n}/11`, "ZCS", "BMO SHORT CORP BD", "BUY", "100", "-1,000.00"],
-    ])], { start, end, openingDate: opening, closingDate: closing });
-    await commitImport(host, await planImport(host, await month("01", "January 1, 2030", "January 31, 2030", "2029/12/31", "2030/01/31")), undefined, later());
-    const march = await month("03", "March 1, 2030", "March 31, 2030", "2030/02/28", "2030/03/31");
-    expect((await planImport(host, march)).blockers).toEqual(["This report starts on 2030-03-01, but the last one before it ends on 2030-01-31. Export it again from 2030-01-01"]);
-    await commitImport(host, await planImport(host, await month("02", "February 1, 2030", "February 28, 2030", "2030/01/31", "2030/02/28")), undefined, later());
-    expect((await commitImport(host, await planImport(host, march), undefined, later())).verified).toBe(true);
-    // The 30th and 31st are a weekend, on which nothing is booked.
-    for (const [day, stops] of [["29", 0], ["28", 1]] as const) {
-      host = new FakeHost();
-      await commitImport(host, await planImport(host, await month("03", "March 1, 2030", `March ${day}, 2030`, "2030/02/28", `2030/03/${day}`)), undefined, later());
-      expect((await planImport(host, await month("04", "April 1, 2030", "April 30, 2030", "2030/03/31", "2030/04/30"))).blockers).toHaveLength(stops);
-    }
-  });
-
-  it("counts days on which nothing was booked, so that the next report can follow", async () => {
+  it("counts days on which nothing was booked", async () => {
     const day = "2030/02/05";
     const until = (n: string) => reports([account("9ZZ1D", "Cash-D", "CAD", [[day, day, "", "EFT", "ETIN", "", "25.00"]])], { end: `February ${n}, 2030`, closingDate: `2030/02/${n}` });
-    const march = await reports([account("9ZZ1D", "Cash-D", "CAD", [], "25.00")], { start: "March 1, 2030", end: "March 31, 2030", openingDate: "2030/02/28", closingDate: "2030/03/31" });
     await commitImport(host, await planImport(host, await until("20")), undefined, later());
-    expect((await planImport(host, march)).blockers).toHaveLength(1);
     const quiet = await planImport(host, await until("28"));
     expect(quiet).toMatchObject({ toCreate: [], toReplace: [], snapshots: [], blockers: [], coversMore: true });
     await commitImport(host, quiet, undefined, later());
-    expect([(await planImport(host, await until("28"))).coversMore, (await planImport(host, march)).blockers]).toEqual([false, []]);
+    expect((await planImport(host, await until("28"))).coversMore).toBe(false);
   });
 
   it("does not call an import complete when Wealthfolio left something out or saved a draft", async () => {
@@ -143,11 +121,17 @@ describe("import", () => {
     expect(batch.problems).toEqual(expect.arrayContaining([`1 of ${plan.toCreate.length} activities were not imported`, "Wealthfolio saved 1 activities as drafts, so they do not count yet"]));
   });
 
-  it("refuses a report that starts after a gap", async () => {
+  it("refuses a report in which an account sold units that it does not show arriving", async () => {
+    const sold: Row = ["2030/02/05", "2030/02/05", "ZCS", "BMO SHORT CORP BD", "SELL", "-5", "75.00"];
+    expect((await planImport(host, await reports([account("9ZZ1D", "Cash-D", "CAD", [sold])]))).blockers)
+      .toEqual(["Balances or units do not reconcile with the reports. An account sold or sent out units that this report does not show arriving. If it had them before 2030-01-01, export a report that starts earlier. If NDEX entered their arrival after 2030-02-28, export one that ends later"]);
+  });
+
+  it("refuses a first report whose accounts already hold cash when it starts", async () => {
     const specs = accounts().map((a) => account(a.id, a.label, a.currency, [], "100.00"));
     const plan = await planImport(host, await reports(specs));
-    expect(plan.reconciliation!.groups.find((g) => g.id === "continuity")!.checks.every((c) => !c.ok)).toBe(true);
-    expect(plan.blockers).toEqual(["Balances or units do not reconcile with the reports. The opening cash is not what was imported up to then. Export a report that starts earlier"]);
+    expect(plan.reconciliation!.groups.find((g) => g.id === "opening-cash")!.checks.every((c) => !c.ok)).toBe(true);
+    expect(plan.blockers).toEqual(["Balances or units do not reconcile with the reports. An account already holds cash when this report starts. Export a report that starts earlier"]);
     await expect(commitImport(host, plan)).rejects.toThrow();
   });
 
@@ -186,7 +170,7 @@ describe("import", () => {
     const specs = accounts();
     specs[4] = account("9ZZ1P", "RESP-P", "CAD", specs[4]!.rows.slice(0, 3));
     expect((await planImport(host, await reports(specs))).blockers)
-      .toEqual([expect.stringMatching(/^NDEX no longer reports some .* earlier: 9ZZ1P 2030-01-07 deposit 2500; 9ZZ1P 2030-02-24 deposit 500\. Delete them in Wealthfolio, then drop this report in again$/)]);
+      .toEqual([expect.stringMatching(/^This report lacks activities that were imported earlier: 9ZZ1P 2030-01-07 deposit 2500; 9ZZ1P 2030-02-24 deposit 500\. .* delete them in Wealthfolio, then drop the report in again$/)]);
   });
 
   it("blocks an account in the wrong currency", async () => {
@@ -231,13 +215,20 @@ describe("behaviour found against a real server", () => {
     await save(await reports());
     const edited = host.rows.find((r) => r.amount === "3.1")!;
     edited.amount = "3.15";
-    const { blockers } = await planImport(host, await reports());
-    expect(blockers).toEqual([expect.stringMatching(/^Wealthfolio would not match NDEX after this import: 9ZZ1D has cash of (\d+\.\d+) instead of \d+\.\d+\. You edited .* cause this: 9ZZ1D 2030-01-16 interest 3\.15 \(amount was 3\.1, is now 3\.15\)$/)]);
-    // The next month starts from a balance that is off by the same amount.
-    const next = await reports([account("9ZZ1D", "Cash-D", "CAD", [], accounts()[0]!.closing)], { start: "March 1, 2030", end: "March 31, 2030", openingDate: "2030/02/28", closingDate: "2030/03/31" });
-    expect((await planImport(host, next)).blockers).toEqual([expect.stringMatching(/^Balances or units do not reconcile with the reports\. You edited .* is now 3\.15\)$/)]);
+    const both = [await reports(), await reports(accounts(), { end: "March 31, 2030", closingDate: "2030/03/31" })];
+    for (const documents of both)
+      expect((await planImport(host, documents)).blockers).toEqual([expect.stringMatching(/^Wealthfolio would not match NDEX after this import: 9ZZ1D has cash of (\d+\.\d+) instead of \d+\.\d+\. You edited .* cause this: 9ZZ1D 2030-01-16 interest 3\.15 \(amount was 3\.1, is now 3\.15\)$/)]);
     edited.amount = "3.1";
-    expect((await planImport(host, next)).blockers).toEqual([]);
+    for (const documents of both) expect((await planImport(host, documents)).blockers).toEqual([]);
+  });
+
+  it("does not blame an edit when the reports do not agree with each other", async () => {
+    await save(await reports());
+    host.rows.find((r) => r.amount === "3.1")!.amount = "3.15";
+    const [, held] = await withPositions();
+    const without = accounts().map((a) => account(a.id, a.label, a.currency, a.rows.filter((r) => r[2] !== "VCIT")));
+    host.rows = host.rows.filter((r) => r.assetSymbol !== "VCIT");
+    expect((await planImport(host, [...await reports(without), held!])).blockers).toEqual([expect.stringMatching(/^Balances or units do not reconcile with the reports\. If NDEX entered a booking after 2030-02-28/)]);
   });
 
   it("warns about an existing account that is not on average cost", async () => {
@@ -372,15 +363,13 @@ describe("an import that is cut off", () => {
     expect(await history()).toEqual(["complete", "complete", "complete"]);
   });
 
-  it("stays open when a report that starts later comes after it", async () => {
+  it("stops a report that starts later, although nothing of it was saved yet", async () => {
     const early: AccountSpec["rows"] = [["2030/01/10", "2030/01/10", "", "EFT", "ETIN", "", "70.00"], ["2030/01/10", "2030/01/10", "ZCS", "BMO SHORT CORP BD", "BUY", "5", "-70.00"]];
     const late: AccountSpec["rows"] = [["2030/01/20", "2030/01/20", "", "EFT", "ETIN", "", "25.00"]];
     await cutOff(await reports([account("9ZZ1D", "Cash-D", "CAD", [...early, ...late])]), false);
     // Opening cash of 0.00 cannot show that the deposit and the purchase before it are missing.
-    const plan = await planImport(host, await reports([account("9ZZ1D", "Cash-D", "CAD", late)], { start: "January 16, 2030", openingDate: "2030/01/15" }));
-    expect(plan).toMatchObject({ blockers: [], finishes: 0 });
-    expect((await commitImport(host, plan, undefined, later())).verified).toBe(true);
-    expect(await history()).toEqual(["running", "complete"]);
+    expect((await planImport(host, await reports([account("9ZZ1D", "Cash-D", "CAD", late)], { start: "January 16, 2030", openingDate: "2030/01/15" }))).blockers)
+      .toEqual([expect.stringMatching(/^This report starts on 2030-01-16\. Export it again from 2030-01-01/)]);
   });
 
   it("is finished even when its accounts were deleted by hand", async () => {

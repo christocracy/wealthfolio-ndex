@@ -287,16 +287,18 @@ describe("the importer page", () => {
     expect(app.active("Nothing new to import")).toBe(false);
   });
 
-  it("does not say that a report it refuses holds nothing new", async () => {
+  it("offers nothing but Cancel for a report that it refuses", async () => {
     const host = emptyHost();
     await importReports(host, await report());
-    host.accountRows.find((a) => a.accountNumber === "9ZZ1M")!.isArchived = true;
     const app = await startApp(host);
     await app.open("ndex-importer");
-    app.drop(await report());
-    await app.until(() => app.text().includes("This cannot be imported yet"));
-    expect(app.text()).not.toContain("Nothing new to import");
-    expect(app.active("Import")).toBe(false);
+    const late = await activityPdf(activity({ start: "February 1, 2030", openingDate: "2030/01/31", end: "March 31, 2030", closingDate: "2030/03/31" }));
+    app.drop(await onePdf(late, await positionPdf("March 29, 2030", "1.4000", positions())));
+    await app.until(() => app.text().includes("This cannot be imported yetThis report starts on 2030-02-01. Export it again from 2030-01-01"));
+    expect(app.text()).toContain("ImportCancel");
+    expect([app.active("Import"), app.active("Cancel")]).toEqual([false, true]);
+    await app.press("Cancel");
+    expect(app.text()).not.toContain("This cannot be imported yet");
   });
 
   it("uses the fees of an activity report that it leaves out, to explain NDEX's returns", async () => {
@@ -331,8 +333,8 @@ describe("the importer page", () => {
     await app.open("ndex-importer");
     await app.until(() => app.text().includes("March 2030 is ready to import"));
     // From the first day of the first import, not from the last one that is covered.
-    expect(app.text()).toContain("Client Activity Report2030-01-01 to 2030-03-31From the first day every time");
-    expect(app.text()).toContain("Unrealized Gain and Loss Report as of 2030-03-31");
+    expect(app.text()).toContain("Client Activity Report2030-01-01 to 2030-03-29 or laterStart on the same day every time");
+    expect(app.text()).toContain("Position reportAs of the last day of the activity report");
   });
 
   it("takes one PDF with several reports, and names those that it cannot use", async () => {

@@ -11,6 +11,15 @@ export function registrationOf(label: string): string {
   return plan === "Sp RRSP" ? "Spousal RRSP" : plan === "Cash" || !plan ? "Non-registered" : plan;
 }
 
+/**
+ * NDEX can print only the last three characters of its account numbers. What it puts in front of them is not known,
+ * so a report also counts as shortened when none of its accounts was imported before, but one of them ends like one that was.
+ */
+export function areShortened(ids: string[], known: string[]): boolean {
+  return ids.some((id) => /[^A-Z\d]|^X*.{0,3}$/i.test(id))
+    || (!ids.some((id) => known.includes(id)) && ids.some((id) => known.some((k) => k.endsWith(id.slice(-3)))));
+}
+
 export interface AccountPlan {
   ndexId: string;
   currency: string;

@@ -2,7 +2,7 @@
 
 Imports PDF reports from NDEX Systems (f-engine) into [Wealthfolio](https://wealthfolio.app) each month, checks them against the balances NDEX prints, rebuilds month-end values from market prices, calculates your returns, compares your portfolio with simulated benchmarks, and projects your retirement. Imports can be undone. An AI assistant can read the results, if you set that up.
 
-It reads the Client Activity Report, the Household Monthly Rate of Return Report, the position report, the return summary page attached to them, and the Realized and Unrealized Gain and Loss Reports. **NDEX can put them all in one PDF,** in any order. A report that the add-on cannot read, such as Charges and Compensation, is named and left out. The PDFs are read inside the add-on and never leave your computer.
+It reads the Client Activity Report, the Household Monthly Rate of Return Report, the position report, the Rate of Return (ROR) summary, and the Realized and Unrealized Gain and Loss Reports. **NDEX can put them all in one PDF,** in any order. A report that the add-on cannot read, such as Charges and Compensation, is named and left out. The PDFs are read inside the add-on and never leave your computer.
 
 ## What goes online
 
@@ -30,7 +30,7 @@ In Wealthfolio:
 
 1. The first time you open it, choose your region first, then check that the currency is CAD. The region can change it, and the retirement page needs CAD.
 2. Open Settings, then Add-ons, and choose **Install from file**. It is a plus icon once you have another add-on.
-3. Pick `dist/ndex-importer-0.5.2.zip`, tick both boxes under **Network hosts**, and choose **Approve & install**. Wealthfolio warns about extensive access, because the add-on reads and writes your accounts.
+3. Pick `dist/ndex-importer-0.5.3.zip`, tick both boxes under **Network hosts**, and choose **Approve & install**. Wealthfolio warns about extensive access, because the add-on reads and writes your accounts.
 
 To update, install the new zip over the old version. **Do not remove the add-on first.** That deletes its import history, so earlier imports can no longer be undone, and your retirement plan.
 
@@ -40,10 +40,10 @@ To run Wealthfolio in Docker, follow its own `compose.yml`, which requires a sec
 
 ## Every month
 
-1. Open **NDEX Importer** from the add-ons menu in the sidebar. It lists the reports to export from NDEX, with their exact dates, and shows when a month is ready. Reports that you export before that are asked for again. The first time, start the Client Activity Report on the day your accounts were opened, and the Monthly Rate of Return Report in that month. **Both start there every time after,** so a correction always comes with the trade it corrects, and no month is left out. What you imported before is recognized and stays.
-2. Export them as PDF, in one file or several, and drop them in together. Leave the activity report on **Account Currency** and **Process Date**, and the return and position reports in Canadian dollars. Keep **Display closed accounts** and **Display accounts with zero (0) balances** ticked. The activity and position reports must end on the same day, or the household's units and cash cannot be checked.
+1. Open **NDEX Importer** from the add-ons menu in the sidebar. It lists the reports to export from NDEX, with their dates, and shows when a month is ready. Reports that you export before that are asked for again. The first time, start the Client Activity Report on the day your accounts were opened, and the Monthly Rate of Return Report in that month. **Both start there every time after,** so a correction always comes with the trade it corrects, and no month is left out. What you imported before is recognized and stays. An activity report that starts later is refused.
+2. Export them as PDF, in one file or several, and drop them in together. Leave the activity report on **Account Currency** and **Process Date**, and the return and position reports in Canadian dollars. Keep **Display closed accounts** and **Display accounts with zero (0) balances** ticked. Never tick **Display confidential client/account Ids**: a report with shortened account numbers is refused. The activity and position reports must end on the same day, or the household's units and cash cannot be checked. They do if you leave their end on **Current Date**, which is the last business day that NDEX has finished.
 
-   Best added every month, although an import works without them: the Realized Gain and Loss Report for the same days as the activity report, and the Unrealized Gain and Loss Report as of its last day. They [fill in book costs](#book-costs-of-securities-that-were-transferred-in), and their figures for each account are compared with yours.
+   Best added every month, although an import works without them: the Realized and Unrealized Gain and Loss Reports. They [fill in book costs](#book-costs-of-securities-that-were-transferred-in), and their figures for each account are compared with yours. Start the realized gains on the same day as the activity report, and leave their end on **Current Date** too. The unrealized gains have no dates to choose, and end there by themselves.
 3. Read the preview. The import stays disabled while a figure disagrees. Two things do not stop it: a check that was left out, which starts with "Not checked", and a difference from the two optional reports.
 4. Import, and keep the window open until the results appear. The add-on reads everything back and compares it with NDEX again.
 
@@ -59,9 +59,9 @@ If an import is cut off, drop the same reports in again to finish it, or undo it
 
 NDEX has no way to send reports by itself, so exporting them stays a manual step.
 
-Later reports may overlap earlier ones, but must not leave a gap. The add-on refuses one that does. When two reports disagree about the same days, the newer one counts: the one that ends later or, if both end on the same day, the one NDEX printed last. An older report that you drop in again is left out, with a note. **Undo** removes the most recent import; the accounts it created stay.
+When two reports disagree about the same days, the newer one counts: the one that ends later or, if both end on the same day, the one NDEX printed last. An older report that you drop in again is left out, with a note. **Undo** removes the most recent import; the accounts it created stay.
 
-**You can edit imported activities in Wealthfolio.** An edit that changes cash, units or the security makes Wealthfolio differ from NDEX, so the next import stops and names it. The same happens when you move an activity to another account. Take the change back, then import. If that is hard, delete the activity: the next import brings it back as NDEX has it. Your notes stay, except on what you delete.
+**You can edit imported activities in Wealthfolio.** An edit that changes cash, units or the security makes Wealthfolio differ from NDEX, so the next import stops and names it. The same happens when you move an activity to another account. Take the change back, then import. If that is hard, delete the activity: the next import brings it back as NDEX has it. Your notes stay, except on what you delete. A note on a trade that NDEX cancels can be lost.
 
 **Wealthfolio's Data Health page may show notes after an import.** "Incomplete cost basis" means [missing book costs](#book-costs-of-securities-that-were-transferred-in). "Negative balance" usually means that NDEX dated a purchase a day or a few days before the money for it arrived. "Price updates needed" also appears after a Canadian holiday, because Wealthfolio counts every weekday as a trading day. It goes away with the next prices.
 
@@ -73,10 +73,10 @@ Later reports may overlap earlier ones, but must not leave a gap. The add-on ref
 
 NDEX's activity report often leaves out what a security had cost when it came from another broker, and the preview says how many are missing. Without that cost, Wealthfolio overstates your gains: a security you still hold shows too much profit, and one you have sold since counts everything the sale brought in as a realized gain. The dashboard and Holdings add that to the gain of any units you still hold. The gains per account, this add-on's returns and the Retirement page do not use book costs.
 
-**The Realized and Unrealized Gain and Loss Reports settle most of them.** They show what the units you sold, or still hold, had cost, and the add-on works out the transfer's cost from that. It needs both of them, and an activity report that ends on the same day. Export all three from the day your accounts were opened. It fills in a cost only when NDEX's figures settle it and do not contradict each other, and keeps where it came from.
+**The Realized and Unrealized Gain and Loss Reports settle most of them.** They show what the units you sold, or still hold, had cost, and the add-on works out the transfer's cost from that. It needs both of them, and an activity report that ends on the same day. Start that one and the realized gains on the day your accounts were opened. It fills in a cost only when NDEX's figures settle it and do not contradict each other, and keeps where it came from.
 
 - **For a new import,** drop these two in with the others.
-- **For transfers you already imported,** export all three for the same days, up to today, and drop them in together. An older activity report can lack a change that the other two already count. The import adds what is new, and replaces only the transfers that lack a cost.
+- **For transfers you already imported,** export all three again, the activity report and the realized gains with their end on **Current Date**, and drop them in together. An older activity report can lack a change that the other two already count. The import adds what is new, and replaces only the transfers that lack a cost.
 
 Later imports keep the cost, also without these two. Still, add them every month: when NDEX corrects something that a cost was worked out from, only newer ones put it right.
 
@@ -187,7 +187,7 @@ This server works only while Wealthfolio is open and unlocked. It shows account 
 
 ### Test against a real Wealthfolio
 
-Use an empty, throwaway server, built from the tag of the version you use. Wealthfolio's main branch is ahead of its releases but shows the same version number. The test imports, runs the monthly update, compares Wealthfolio's own holdings with the reports, repeats the import, and undoes it.
+Use an empty, throwaway server with CAD as its currency, built from the tag of the version you use. Wealthfolio's main branch is ahead of its releases but shows the same version number. The test imports, runs the monthly update, compares Wealthfolio's own holdings with the reports, repeats the import, and undoes it.
 
 ```bash
 NDEX_LIVE_URL=http://127.0.0.1:8088 NDEX_LIVE_REPORTS=data/sample pnpm vitest run tests/live

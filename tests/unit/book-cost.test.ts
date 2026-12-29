@@ -1,4 +1,3 @@
-import Decimal from "decimal.js";
 import { describe, expect, it } from "vitest";
 import type { NormalizedActivity, WealthfolioType } from "../../src/normalization/types";
 import { costOfUnits, findCosts, rebuiltCost, tracePrinted, type PrintedCosts } from "../../src/reconciliation/book-cost";
@@ -24,9 +23,9 @@ const line = (a: NormalizedActivity, bookValue: string, cash = a.amount!) => ({
 const holds = (quantity: string, bookValue: string, over = {}) => ({ accountId: "D", symbol: "ABC", description: "ABC CORP", quantity, bookValue, marketValue: "0", currency: "CAD", page: 9, sha256: "gains", ...over });
 type Held = NonNullable<PrintedCosts["holdings"]>;
 const printed = (sales: PrintedCosts["sales"], ...holdings: Held): PrintedCosts => ({ sales, holdings: holdings.length ? holdings : null });
-interface More { before?: Parameters<typeof tracePrinted>[2]; corrected?: string[]; settled?: Record<string, string> }
-const find = (activities: NormalizedActivity[], costs: PrintedCosts, { before, corrected = [], settled = {} }: More = {}) => findCosts(
-  { activities, corrected: new Set(corrected) }, tracePrinted(activities, costs, before), new Map(Object.entries(settled).map(([id, price]) => [id, { price, source: { report: "unrealized-gains", sha256: "earlier", page: 1 } }])));
+interface More { corrected?: string[]; settled?: Record<string, string> }
+const find = (activities: NormalizedActivity[], costs: PrintedCosts, { corrected = [], settled = {} }: More = {}) => findCosts(
+  { activities, corrected: new Set(corrected) }, tracePrinted(activities, costs), new Map(Object.entries(settled).map(([id, price]) => [id, { price, source: { report: "unrealized-gains", sha256: "earlier", page: 1 } }])));
 const prices = (...args: Parameters<typeof find>) => Object.fromEntries([...find(...args)].map(([id, f]) => [id, f.price]));
 
 describe("the cost of a transfer that arrived without one", () => {
@@ -129,13 +128,8 @@ describe("the cost of a transfer that arrived without one", () => {
     expect(prices([transfer, buy("05", "1000", "10012.34"), few], printed([line(few, "11012.34")]))).toEqual({ in: "10" });
   });
 
-  it("stays open when the account held some before, or sold more than is known", () => {
-    const [sold, more] = [sell("10", "100", "1200.00"), sell("10", "150", "1800.00")];
-    const before = new Map([["D", new Map([["ABC@CA", new Decimal(5)], ["XYZ@CA", new Decimal(5)]])]]);
-    const right = printed([line(sold, "1000.00")]);
-    expect(prices([transfer, sold], right, { before })).toEqual({});
-    before.get("D")!.delete("ABC@CA");
-    expect(prices([transfer, sold], right, { before })).toEqual({ in: "10" });
+  it("stays open when the account sold more than is known", () => {
+    const more = sell("10", "150", "1800.00");
     expect(prices([transfer, more], printed([line(more, "1500.00")]))).toEqual({});
     // From then on nothing tells what the units there had cost.
     expect(prices([buy("02", "100", "1000.00"), more, arrives("12", "100")], printed([], holds("50", "500.00")))).toEqual({});
@@ -148,10 +142,6 @@ describe("the cost of a transfer that arrived without one", () => {
     // It knows of a purchase that the activity report does not show yet, so its average covers more.
     expect(costs(holds("70", "750.00"))).toEqual({});
     expect(costs(holds("5", "50.00", { symbol: "XYZ" }))).toEqual({});
-    // An account without activities still holds what it held before.
-    const before = new Map([["E", new Map([["ABC@CA", new Decimal(5)]])]]);
-    const [same, other] = ["5", "6"].map((units) => printed([line(sold, "400.00")], holds("60", "600.00"), holds(units, "50.00", { accountId: "E" })));
-    expect([prices([transfer, sold], same!, { before }), prices([transfer, sold], other!, { before })]).toEqual([{ in: "10" }, {}]);
     // Accounts that the activity report leaves out say nothing, and neither do other securities.
     expect(costs(holds("60", "600.00"), holds("5", "50.00", { accountId: "Z" }), holds("5", "50.00", { symbol: "XYZ" }))).toEqual({ in: "10" });
   });

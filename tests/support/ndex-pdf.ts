@@ -6,6 +6,8 @@ export type Row = [trade: string, settle: string, symbol: string, description: s
 export interface AccountSpec {
   id: string; label: string; currency: "CAD" | "USD"; closed?: boolean;
   opening: string; closing: string; rows: Row[];
+  /** The number that the heading shows, if it is not the one in the rows. */
+  heading?: string;
 }
 export interface ActivitySpec { start: string; end: string; openingDate: string; closingDate: string; accounts: AccountSpec[]; household?: string }
 
@@ -58,7 +60,7 @@ export async function activityPdf(spec: ActivitySpec): Promise<Uint8Array> {
 
   for (const a of spec.accounts) {
     need(60);
-    line(`Account: ${a.label} (${a.id})${a.closed ? " (CLOSED)" : ""}`);
+    line(`Account: ${a.label} (${a.heading ?? a.id})${a.closed ? " (CLOSED)" : ""}`);
     line(`Amount Currency: ${a.currency}`);
     line(`Opening Cash Balance as of ${spec.openingDate}: ${a.opening}`);
     for (const [trade, settle, symbol, description, code, quantity, amount] of a.rows) {

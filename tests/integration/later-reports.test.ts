@@ -9,7 +9,7 @@ import { savedReports } from "../../src/persistence/valuation-service";
 import { FakeHost } from "../support/fake-host";
 import { dyingHost } from "../support/cut-off";
 import { activityPdf, performancePdf, positionPdf, type AccountSpec, type ActivitySpec, type PositionLine, type Row } from "../support/ndex-pdf";
-import { account, activity } from "../support/scenario";
+import { account, activity, positions } from "../support/scenario";
 
 let host: FakeHost;
 let tick = 0;
@@ -20,9 +20,10 @@ const blockers = async (documents: ParsedDocument[]) => (await planImport(host, 
 const report = async (accounts: AccountSpec[], over: Partial<ActivitySpec> = {}) => [await parseDocument("a.pdf", await activityPdf(activity({ accounts, ...over })))];
 const cashOnly = (rows: Row[], over = {}) => report([account("9ZZ1D", "Cash-D", "CAD", rows)], over);
 const january = { end: "January 31, 2030", closingDate: "2030/01/31" };
-const february = { start: "February 1, 2030", openingDate: "2030/01/31" };
+const march = { end: "March 31, 2030", closingDate: "2030/03/31" };
 /** What 9ZZ1D shows for February alone. */
-const second = (rows: Row[], opening: string) => report([account("9ZZ1D", "Cash-D", "CAD", rows, opening)], february);
+const second = (rows: Row[], opening: string) => report([account("9ZZ1D", "Cash-D", "CAD", rows, opening)], { start: "February 1, 2030", openingDate: "2030/01/31" });
+const startsLater = (start: string, first: string) => `This report starts on ${start}. Export it again from ${first}, because NDEX can still change older activities`;
 const saved = () => host.rows.map((r) => `${r.activityType} ${r.amount ?? r.quantity}`).sort();
 const numberOf = (accountId: string) => host.accountRows.find((a) => a.id === accountId)!.accountNumber;
 /** Both sides of every linked pair, by account number. */
@@ -34,7 +35,8 @@ const deposit: Row = [DAY, DAY, "", "EFT", "ETIN", "", "100.00"];
 const buy: Row = [DAY, DAY, "ZCS", "BMO SHORT CORP BD", "BUY", "5", "-70.00"];
 const cancelled: Row = [DAY, DAY, "ZCS", "BMO SHORT CORP BD", "CXLBUY", "-5", "70.00"];
 const later: Row = ["2030/02/05", "2030/02/05", "", "EFT", "ETIN", "", "25.00"];
-const ONE_REPORT = "Something before this report is missing or was changed. Export one report from NDEX that covers both periods, and import that one instead";
+/** A second account, which some reports lack. */
+const tfsa = account("9ZZ1N", "TFSA-N", "CAD", [[DAY, DAY, "", "CONTRIBUTION", "CONT", "", "50.00"]]);
 
 describe("an older report that comes again", () => {
   /** What a preview says when a report is left out as a whole. */
@@ -67,10 +69,10 @@ describe("an older report that comes again", () => {
   });
 
   it("stops when only a part of it is outdated", async () => {
-    const whole = await cashOnly([deposit, [DAY, DAY, "ZCS", "BMO SHORT CORP BD", "BUY", "5", "-100.00"], later]);
-    whole[0]!.sections[0]!.header.createdOn = "2030-02-10T09:00:00";
-    // February alone was exported later, and no longer shows its deposit. The older report still adds January.
-    await save(await second([], "0.00"));
+    const other = account("9ZZ1N", "TFSA-N", "CAD", [[DAY, DAY, "", "CONTRIBUTION", "CONT", "", "50.00"]]);
+    const whole = await report([account("9ZZ1D", "Cash-D", "CAD", [deposit, later]), other]);
+    // One account alone was exported later, and no longer shows a deposit. The older report still adds the other account.
+    await save(await cashOnly([deposit]));
     expect(await blockers(whole)).toEqual([expect.stringMatching(/^Some of these activities are missing or different in a newer report .* Export one report from NDEX that covers both periods/)]);
   });
 
@@ -112,23 +114,28 @@ describe("an older report that comes again", () => {
   /** A trade made on one day that settles on another, and what cancels it. */
   const trade = (made: string, settles: string): Row[] => [[made, settles, "ZCS", "BMO SHORT CORP BD", "BUY", "5", "-70.00"], [made, settles, "ZCS", "BMO SHORT CORP BD", "CXLBUY", "-5", "70.00"]];
 
-  it.each([
-    ["cancelled, although it was made before that one starts", ["2030/01/30", "2030/02/01"], true],
-    ["cancelled, although it settles after that one ends", ["2030/02/28", "2030/03/01"], true],
-    ["no longer shows, although it settles after both end", ["2030/02/28", "2030/03/01"], false],
-  ] as const)("does not bring back a trade that a newer one %s", async (_, days, shown) => {
-    const [made, undone] = trade(days[0], days[1]);
-    const old = await cashOnly([deposit, made!]);
-    await save(await cashOnly([deposit], january));
-    await save(await second(shown ? [made!, undone!] : [], "100.00"));
-    expect(await planImport(host, old)).toMatchObject(leftOut);
+  it.each([["cancelled", true], ["no longer shows", false]] as const)("does not bring back a trade that a newer one %s, although it settles after both end", async (_, shown) => {
+    const [made, undone] = trade("2030/02/28", "2030/03/01");
+    const old = await report([account("9ZZ1D", "Cash-D", "CAD", [deposit, made!]), tfsa]);
+    await save(await cashOnly([deposit, ...(shown ? [made!, undone!] : [])]));
+    expect(await blockers(old)).toEqual([expect.stringMatching(/^Some of these activities are missing or different in a newer report .* Export one report from NDEX that covers both periods and all accounts, and import that one instead$/)]);
+  });
+
+  it("still adds the account that only it lists, although it lacks a purchase that settled later and was split before", async () => {
+    // Here NDEX goes by the settlement date.
+    const made: Row = ["2030/01/24", "2030/02/01", "ZCS", "BMO SHORT CORP BD", "BUY", "1", "-10.00"];
+    const split: Row = ["2030/01/25", "2030/01/25", "ZCS", "BMO SHORT CORP BD", "SPLIT", "6", "0.00"];
+    const old = await report([account("9ZZ1D", "Cash-D", "CAD", [deposit, buy, split]), tfsa], january);
+    await save(await cashOnly([deposit, buy, made, split]));
+    expect(await planImport(host, old)).toMatchObject({ blockers: [], toReplace: [], toCreate: [{ accountId: "9ZZ1N" }] });
+    expect((await save(old)).verified).toBe(true);
   });
 
   it("does not bring back a trade that it shows only because it settled in its first days", async () => {
-    await save(await cashOnly([deposit], january));
-    const old = await report([account("9ZZ1D", "Cash-D", "CAD", [trade("2030/01/31", "2030/02/01")[0]!], "100.00")], { ...february, end: "March 31, 2030", closingDate: "2030/03/31" });
+    // It was printed long before its last day, so the newer one covers less but knows more.
+    const old = await cashOnly([deposit, trade("2029/12/31", "2030/01/02")[0]!], march);
     old[0]!.sections[0]!.header.createdOn = "2030-02-10T09:00:00";
-    await save(await second([], "100.00"));
+    await save(await cashOnly([deposit]));
     expect(await planImport(host, old)).toMatchObject(leftOut);
   });
 
@@ -153,8 +160,6 @@ describe("an older report that comes again", () => {
     const made: Row = ["2030/01/24", "2030/02/01", "ZCS", "BMO SHORT CORP BD", "BUY", "1", "-10.00"];
     const split: Row = ["2030/01/25", "2030/01/25", "ZCS", "BMO SHORT CORP BD", "SPLIT", "6", "0.00"];
     await save(await cashOnly([deposit, buy, split], january));
-    // February alone does not show the split, so it cannot correct it.
-    expect(await blockers(await second([made], "30.00"))).toEqual([`Wealthfolio would not match NDEX after this import: 9ZZ1D has 13.2 units of ZCS (Canada) instead of 12. ${ONE_REPORT}`]);
     expect((await save(await cashOnly([deposit, buy, made, split, ["2030/02/05", "2030/02/05", "ZCS", "BMO SHORT CORP BD", "BUY", "2", "-15.00"]]))).verified).toBe(true);
     expect(saved()).toEqual(["BUY 10", "BUY 15", "BUY 70", "DEPOSIT 100", "SPLIT 2"]);
     // January printed once more still lacks the first of the two purchases, but it was imported.
@@ -173,27 +178,30 @@ describe("an older report that comes again", () => {
 
   /** Units that arrive on one day and settle in the next month. Only the report that shows them tells by which of the two days NDEX goes. */
   const arrives = (day: string, settles: string): Row => [day, settles, "ZCS", "BMO SHORT CORP BD", "TFR-IN", "10", "0.00"];
-  const [over, other] = [arrives("2030/01/31", "2030/02/01"), arrives("2030/01/30", "2030/02/04")];
-  const [first, next] = [(rows: Row[]) => cashOnly([deposit, ...rows], january), (rows: Row[]) => second(rows, "100.00")];
+  const [over, other, early] = [arrives("2030/01/31", "2030/02/01"), arrives("2030/01/30", "2030/02/04"), arrives("2029/12/31", "2030/01/02")];
+  const [first, both] = [(rows: Row[]) => cashOnly([deposit, ...rows], january), (rows: Row[]) => cashOnly([deposit, ...rows])];
   it.each([
     ["January, which showed them", [first([over])], first([]), true],
-    ["February, which showed them", [first([]), next([over])], next([]), true],
-    ["January, when a report of both months showed them, which NDEX may have entered in February", [cashOnly([deposit, over, other])], first([other]), false],
-    ["January, when NDEX went by either day", [first([over]), next([over, other])], first([]), false],
+    ["February, which showed them", [first([]), both([over])], both([]), true],
+    ["January, when a report of both months showed them, which NDEX may have entered in February", [both([over, other])], first([other]), false],
+    ["January, when NDEX went by either day", [first([early, over])], first([early]), false],
   ] as const)("notices units that NDEX took back when it prints %s, once more", async (_, before, again, stops) => {
     for (const documents of before) await save(await documents);
     const last = await again;
     last[0]!.sections[0]!.header.createdOn = "2030-04-01T09:00:00";
-    expect(await blockers(last)).toEqual(stops ? [expect.stringMatching(/^NDEX no longer reports some activities that were imported earlier: 9ZZ1D 2030-01-31 transfer in 10 ZCS\. Delete them in Wealthfolio, then drop this report in again$/)] : []);
+    expect(await blockers(last)).toEqual(stops ? [expect.stringMatching(/^This report lacks activities that were imported earlier: 9ZZ1D 2030-01-31 transfer in 10 ZCS\. Export it again, with its end on "Current Date"\. If they are still missing, NDEX took them back: delete them in Wealthfolio, then drop the report in again$/)] : []);
     if (stops) host.rows.splice(host.rows.findIndex((r) => r.date.startsWith("2030-01-31")), 1);
     expect((await save(last)).verified).toBe(true);
   });
 
-  it("goes by the opening cash when one report lists a trade by one of its dates and the next by the other", async () => {
-    const [made] = trade("2030/01/31", "2030/02/01");
-    await save(await first([made!]));
-    expect((await save(await next([made!, later]))).verified).toBe(true);
-    expect(saved()).toEqual(["BUY 70", "DEPOSIT 100", "DEPOSIT 25"]);
+  it("asks for a later day when it lacks a purchase of the last day, and nothing tells whether NDEX took that back", async () => {
+    // One reaches over the first day and two over the last, so NDEX can go by either date.
+    const buys = ([["2029/12/31", "2030/01/02", "3"], ["2030/02/28", "2030/03/01", "2"], ["2030/02/28", "2030/03/01", "1"]] as const)
+      .map(([made, settles, units]): Row => [made, settles, "ZCS", "BMO SHORT CORP BD", "BUY", units, `-${Number(units) * 10}.00`]);
+    await save(await cashOnly([deposit, ...buys]));
+    const without = [deposit, ...buys.slice(0, 2)];
+    expect(await blockers(await cashOnly(without))).toEqual(["Wealthfolio would not match NDEX after this import: 9ZZ1D has cash of 40 instead of 50.00. Export all of these reports again, up to a later day"]);
+    expect(await blockers(await cashOnly(without, march))).toEqual([expect.stringMatching(/^This report lacks activities that were imported earlier: 9ZZ1D 2030-02-28 buy 1 ZCS\./)]);
   });
 
   it("does not ask to undo the newer one because of an activity that only that one shows", async () => {
@@ -226,13 +234,13 @@ describe("an older report that comes again", () => {
     expect(saved()).toEqual(["DEPOSIT 100", "DEPOSIT 25", "DEPOSIT 77"]);
   });
 
-  it("does not disappear while its own import is open, because one longer report can finish that", async () => {
-    const [december, start]: [Row, object] = [["2029/12/10", "2029/12/10", "", "EFT", "ETIN", "", "500.00"], { start: "December 1, 2029", openingDate: "2029/11/30" }];
-    const old = await cashOnly([december, deposit, buy], { ...start, ...january });
+  it("does not disappear while its own import is open, because one report with all its accounts can finish that", async () => {
+    const other = account("9ZZ1N", "TFSA-N", "CAD", [[DAY, DAY, "", "CONTRIBUTION", "CONT", "", "50.00"]]);
+    const old = await report([account("9ZZ1D", "Cash-D", "CAD", [deposit, buy]), other], january);
     await expect(save(old, dyingHost(host, "import", true).host)).rejects.toThrow("PROFILE_LOCKED");
-    await save(await report([account("9ZZ1D", "Cash-D", "CAD", [deposit, buy, cancelled], "500.00")]));
+    await save(await cashOnly([deposit, buy, cancelled]));
     expect(await blockers(old)).toEqual([expect.stringMatching(/^Some of these activities are missing or different in a newer report .* Export one report from NDEX that covers both periods/)]);
-    await save(await cashOnly([december, deposit, buy, cancelled, later], start));
+    await save(await report([account("9ZZ1D", "Cash-D", "CAD", [deposit, buy, cancelled, later]), other]));
     expect((await listBatches(host)).map((b) => b.status)).toEqual(["complete", "complete", "complete"]);
   });
 
@@ -255,25 +263,47 @@ describe("an older report that comes again", () => {
     expect((await save(both)).verified).toBe(true);
   });
 
-  it("shows a trade that NDEX cancelled a month later, under its old dates, only when it starts on the first day", async () => {
+  it("has to start on the first day, because NDEX can cancel a trade a month later under its old dates", async () => {
     const booked = (code: string, units: string, cash: string): Row => ["2030/01/31", "2030/02/01", "ZCS", "BMO SHORT CORP BD", code, units, cash];
     const made = booked("BUY", "2", "-28.00");
     await save(await cashOnly([deposit, buy, made], january));
     // It should have been a sale. NDEX lists both corrections in February, and the trade itself stays in January.
     const corrected = [booked("CXLBUY", "-2", "28.00"), booked("SELL", "-2", "28.00"), later];
-    const alone = await planImport(host, await second(corrected, "2.00"));
-    expect(alone.blockers).toContain("1 row could not be classified");
-    expect(alone.diagnostics.find((d) => d.code === "UNMATCHED_CANCELLATION")!.message).toContain("Export a period that includes both");
-    // So that is what the add-on asks for.
+    expect(await planImport(host, await second(corrected, "2.00"))).toMatchObject({ blockers: [startsLater("2030-02-01", "2030-01-01")], diagnostics: [] });
+    // That is what the add-on asks for too.
     expect((await readStatus(host, "2030-03-02")).reports[0]).toEqual({ report: "activity", from: "2030-01-01", to: "2030-02-28", have: false });
     expect((await save(await cashOnly([deposit, buy, made, ...corrected]))).batch).toMatchObject({ replaced: 1, problems: [] });
     expect(saved()).toEqual(["BUY 70", "DEPOSIT 100", "DEPOSIT 25", "SELL 28"]);
   });
 
-  it("is asked for from the first day of all, also after one that started later", async () => {
+  it("has to start earlier once one did, until you undo that one", async () => {
+    const december: Row = ["2029/12/10", "2029/12/10", "", "EFT", "ETIN", "", "500.00"];
     await save(await cashOnly([deposit], january));
-    await save(await second([later], "100.00"));
-    expect((await readStatus(host, "2030-04-02")).reports[0]).toEqual({ report: "activity", from: "2030-01-01", to: "2030-03-31", have: false });
+    const { batch } = await save(await cashOnly([december, deposit], { start: "December 1, 2029", openingDate: "2029/11/30" }));
+    const due = async () => (await readStatus(host, "2030-04-02")).reports[0];
+    expect(await due()).toEqual({ report: "activity", from: "2029-12-01", to: "2030-03-29", have: false });
+    const next = await cashOnly([deposit, later], march);
+    expect(await blockers(next)).toEqual([startsLater("2030-01-01", "2029-12-01")]);
+    await undoImport(host, batch.id);
+    expect([await blockers(next), (await due())!.from]).toEqual([[], "2030-01-01"]);
+  });
+
+  it("has to start on the day the accounts were opened when reinstalling the add-on lost its records", async () => {
+    // NDEX entered the first one after that day, under an earlier date.
+    const whole = await cashOnly([["2029/12/28", "2029/12/31", "", "EFT", "ETIN", "", "500.00"], deposit, later]);
+    await save(whole);
+    host.kv.clear();
+    expect(await blockers(await second([later], "600.00"))).toEqual([startsLater("2030-02-01", "the day your accounts were opened, for the whole household")]);
+    expect(await planImport(host, whole)).toMatchObject({ blockers: [], toCreate: [], alreadyPresent: 3 });
+  });
+
+  it("has to start there then too when it shows only a part of an earlier activity", async () => {
+    // NDEX can enter the tax on a dividend in the month after.
+    const [paid, taxed]: Row[] = [[DAY, DAY, "XLB", "MATERIALS SEL SEC SPDR", "DIVFI", "", "20.00"], [DAY, DAY, "XLB", "MATERIALS SEL SEC SPDR FED TAX WITHHELD", "DIVWT", "", "-3.00"]];
+    await save(await report([account("9ZZ1F", "Cash USD-F", "USD", [paid!, taxed!])]));
+    host.kv.clear();
+    expect(await blockers(await report([account("9ZZ1F", "Cash USD-F", "USD", [taxed!], "20.00")], { start: "February 1, 2030", openingDate: "2030/01/31" })))
+      .toEqual([startsLater("2030-02-01", "the day your accounts were opened, for the whole household")]);
   });
 
   it("does not count money twice that NDEX booked on its first day under an earlier date", async () => {
@@ -291,19 +321,65 @@ describe("an older report that comes again", () => {
   });
 });
 
+describe("a report with shortened account numbers", () => {
+  const SHORTENED = 'This report shows only the end of each account number. Untick "Display confidential client/account Ids" on NDEX\'s report page, then export all of these reports again';
+  const two = (numberOf = (id: string) => id, household = "9ZZ-100") =>
+    report([account(numberOf("9ZZ1D"), "Cash-D", "CAD", [deposit]), { ...tfsa, id: numberOf("9ZZ1N") }], { household });
+  const refused = { blockers: [SHORTENED], accounts: [], toCreate: [], toReplace: [], diagnostics: [] };
+
+  // NDEX says that it shows the last three digits, but not how it marks the others.
+  it.each(["", "X", "xxxx", "XXXXXXXXXX", "**", "\u2022\u2022", "...", "--", "XX ", "  "])("is refused with %j in front of them, the first time and later", async (mark) => {
+    const shortened = await two((id) => mark + id.slice(-3), `${mark}100`);
+    expect(await planImport(host, shortened)).toMatchObject(refused);
+    await save(await two());
+    expect(await planImport(host, shortened)).toMatchObject(refused);
+    expect((await save(await two())).verified).toBe(true);
+    expect([host.accountRows.length, saved()]).toEqual([2, ["DEPOSIT 100", "DEPOSIT 50"]]);
+  });
+
+  it("is refused with nothing else to read, such as rows whose long numbers run into the next column", async () => {
+    const shortened = await two((id) => `XX${id.slice(-3)}`);
+    shortened[0]!.diagnostics.push({ severity: "error", code: "UNPARSED_TEXT", message: "Text on this page was not recognized" });
+    expect(await planImport(host, shortened)).toMatchObject(refused);
+  });
+
+  it.each([["9ZZ1D", "**Z1D"], ["XXZ1D", "9ZZ1D"]])("is refused too when its rows say %s and their heading says %s", async (id, heading) => {
+    await expect(report([{ ...account(id, "Cash-D", "CAD", [deposit]), heading }])).rejects.toThrow(`could not be read: ${SHORTENED}`);
+  });
+
+  it("is recognized by the accounts it should have, whatever is in front of them, also after the add-on was reinstalled", async () => {
+    await save(await two());
+    const shortened = await two((id) => `00${id.slice(-3)}`);
+    expect(await planImport(host, shortened)).toMatchObject(refused);
+    host.kv.clear();
+    expect(await planImport(host, shortened)).toMatchObject(refused);
+  });
+
+  it("is not one that shortens only the household's number, which no figure depends on", async () => {
+    const held = await parseDocument("h.pdf", await positionPdf("March 1, 2030", "1.4000", positions()));
+    held.sections[0]!.header.householdId = "**100";
+    expect(await planImport(host, [...await two(), held])).toMatchObject({ blockers: [], snapshots: [{ kind: "position" }] });
+  });
+
+  it("is not one with a new account, even if that ends like another", async () => {
+    await save(await two());
+    for (const ids of [["9ZZ1D", "8YY1D"], ["8YY1P"]])
+      expect((await planImport(host, await report(ids.map((id) => account(id, "Cash-D", "CAD", id === "8YY1P" ? [] : [deposit]))))).blockers).toEqual([]);
+  });
+});
+
 describe("an activity that was changed in Wealthfolio", () => {
   it.each([
     ["units", { quantity: "50" }, "50 units", "buy 50 ZCS (units was 5, is now 50)"],
     ["security", { assetSymbol: "VFV", assetId: "VFV|CAD" }, "0 units", "buy 5 VFV (security was ZCS, is now VFV)"],
-  ])("stops the next import, whatever that covers, until its old %s are back", async (_, edit, has, named) => {
+  ])("stops the next import until its old %s are back", async (_, edit, has, named) => {
     await save(await cashOnly([deposit, buy], january));
     const bought = host.rows.find((r) => r.activityType === "BUY")!;
-    const [before, next] = [{ ...bought }, [await cashOnly([deposit, buy, later]), await second([later], "30.00")]];
+    const [before, next] = [{ ...bought }, await cashOnly([deposit, buy, later])];
     Object.assign(bought, edit);
-    for (const documents of next)
-      expect(await blockers(documents)).toEqual([`Wealthfolio would not match NDEX after this import: 9ZZ1D has ${has} of ZCS (Canada) instead of 5. You edited activities in Wealthfolio, which can cause this: 9ZZ1D 2030-01-20 ${named}`]);
+    expect(await blockers(next)).toEqual([`Wealthfolio would not match NDEX after this import: 9ZZ1D has ${has} of ZCS (Canada) instead of 5. You edited activities in Wealthfolio, which can cause this: 9ZZ1D 2030-01-20 ${named}`]);
     Object.assign(bought, before);
-    for (const documents of next) expect(await blockers(documents)).toEqual([]);
+    expect(await blockers(next)).toEqual([]);
   });
 
   it.each([
@@ -340,23 +416,15 @@ describe("a security that no booking explains", () => {
   const holds = async () => parseDocument("h.pdf", await positionPdf("February 28, 2030", "1.4000", [line("class", "Stocks"),
     line("position", "MATERIALS SEL SEC SPDR", { symbol: "XLB", quantity: "10", costCurrency: "USD", cost: "50.0000", priceCurrency: "USD", price: "50.00" }), line("total", "Totals (Including Cash Balance)")]));
   const arrives: Row = [DAY, DAY, "XLB", "MATERIALS SEL SEC SPDR", "TFR-IN", "10", "0.00"];
-  const plan = (rows: Row[], over = {}, opening = "0.00") => report([account("9ZZ1M", "RRSP-M", "CAD", rows, opening)], over);
+  const plan = (rows: Row[], over = {}) => report([account("9ZZ1M", "RRSP-M", "CAD", rows)], over);
 
   it("is listed where the position report has it, and the advice helps when an earlier import guessed wrong", async () => {
     await save(await plan([arrives], january));
     const both = [...await plan([arrives]), await holds()];
-    for (const documents of [both, [...await plan([], february), await holds()]])
-      expect(await blockers(documents)).toEqual([`Balances or units do not reconcile with the reports. An earlier import took XLB for the listing in the other country. ${DELETE_XLB}`]);
+    expect(await blockers(both)).toEqual([`Balances or units do not reconcile with the reports. An earlier import took XLB for the listing in the other country. ${DELETE_XLB}`]);
     host.rows = [];
     expect((await save(both)).verified).toBe(true);
     expect(host.rows.map((r) => r.assetId)).toEqual(["XLB|USD"]);
-  });
-
-  it("can have arrived in a month that was imported before NDEX booked it", async () => {
-    const deposited: Row = [DAY, DAY, "", "CONTRIBUTION", "CONT", "", "100.00"];
-    await save(await plan([deposited], january));
-    expect(await blockers([...await plan([], february, "100.00"), await holds()])).toEqual([`Balances or units do not reconcile with the reports. ${ONE_REPORT}`]);
-    expect((await save([...await plan([deposited, arrives]), await holds()])).verified).toBe(true);
   });
 
   it("is not listed where a position report of another day has it, because it can be sold by then", async () => {
@@ -365,20 +433,19 @@ describe("a security that no booking explains", () => {
     expect(diagnostics.find((d) => d.code === "SECURITY_ASSUMED")!.message).toMatch(/It is assumed to be Canadian\. The position report for the same day can tell/);
   });
 
+  const leaves: Row = ["2030/03/05", "2030/03/05", "XLB", "MATERIALS SEL SEC SPDR", "TFROUT", "-10", "0.00"];
   it("stays listed where NDEX had it, although you gave it another ticker in Wealthfolio", async () => {
-    const [dividend, leaves]: [Row, Row] = [[DAY, DAY, "XLB", "MATERIALS SEL SEC SPDR", "DIVFI", "", "20.00"], [DAY, DAY, "XLB", "MATERIALS SEL SEC SPDR", "TFROUT", "-10", "0.00"]];
-    await save(await plan([arrives, dividend, leaves], january));
+    await save([...await plan([arrives]), await holds()]);
+    await save(await plan([arrives, leaves], march));
     for (const r of host.rows) Object.assign(r, { assetSymbol: "VFV", assetId: "VFV|USD" });
-    const back: Row = ["2030/02/05", "2030/02/05", "XLB", "MATERIALS SEL SEC SPDR", "TFR-IN", "10", "0.00"];
-    expect(await planImport(host, await plan([back], february, "20.00"))).toMatchObject({ blockers: [], toCreate: [{ security: { symbol: "XLB", venue: "US" } }] });
+    const back: Row = ["2030/04/05", "2030/04/05", "XLB", "MATERIALS SEL SEC SPDR", "TFR-IN", "10", "0.00"];
+    expect(await planImport(host, await plan([arrives, leaves, back], { end: "April 30, 2030", closingDate: "2030/04/30" }))).toMatchObject({ blockers: [], toCreate: [{ security: { symbol: "XLB", venue: "US" } }] });
   });
 
   it("stays listed where earlier imports put it, also after the add-on was reinstalled", async () => {
     await save([...await plan([arrives]), await holds()]);
     host.kv.clear();
-    const leaves: Row = ["2030/03/05", "2030/03/05", "XLB", "MATERIALS SEL SEC SPDR", "TFROUT", "-10", "0.00"];
-    const march = await planImport(host, await plan([leaves], { start: "March 1, 2030", end: "March 31, 2030", openingDate: "2030/02/28", closingDate: "2030/03/31" }));
-    expect(march).toMatchObject({ blockers: [], toCreate: [{ security: { symbol: "XLB", venue: "US" } }] });
+    expect(await planImport(host, await plan([arrives, leaves], march))).toMatchObject({ blockers: [], toCreate: [{ security: { symbol: "XLB", venue: "US" } }] });
   });
 });
 
@@ -404,7 +471,7 @@ describe("an account that was changed in Wealthfolio", () => {
     tfsa().isArchived = true;
     host.kv.clear();
     // Also when nothing is booked, but it still holds cash.
-    for (const documents of [await two(), await report([account("9ZZ1D", "Cash-D", "CAD", [], "100.00"), account("9ZZ1N", "TFSA-N", "CAD", [], "5.00")], february)])
+    for (const documents of [await two(), await report([account("9ZZ1D", "Cash-D", "CAD", [deposit]), account("9ZZ1N", "TFSA-N", "CAD", [], "5.00")])])
       expect(await blockers(documents)).toEqual(["TFSA CAD 9ZZ1N: An archived Wealthfolio account has this number. If this add-on filled it, restore it in Wealthfolio's settings and hide it instead. Otherwise give it another number"]);
   });
 
@@ -447,7 +514,7 @@ describe("an account that was changed in Wealthfolio", () => {
     await save(await cashOnly([deposit], january));
     Object.assign(host.accountRows[0]!, { name: "Company", group: "1234-5678 Quebec Inc" });
     const before = JSON.stringify(host.accountRows);
-    expect((await save(await second([later], "100.00"))).verified).toBe(true);
+    expect((await save(await cashOnly([deposit, later]))).verified).toBe(true);
     expect([JSON.stringify(host.accountRows), saved()]).toEqual([before, ["DEPOSIT 100", "DEPOSIT 25"]]);
   });
 
@@ -545,6 +612,19 @@ describe("a transfer", () => {
     expect(pairs()).toEqual(["9ZZ1D to 9ZZ2N", "9ZZ2D to 9ZZ1N"]);
   });
 
+  // NDEX lists 9ZZ1A before 9ZZ1D, and nothing but the earlier import tells which contribution or withdrawal belongs to which.
+  const withdrawn = (amount: string): Row => [DAY, DAY, "", "REG ACCOUNT WITHDRAWAL", "DEREG", "", amount];
+  it.each([
+    ["contribution to a plan", contribution, tfsa.rows, ["9ZZ1A to 9ZZ1N", "9ZZ1D to 9ZZ1N"]],
+    ["withdrawal from a plan", withdrawn("100.00"), [...tfsa.rows, withdrawn("-100.00")], ["9ZZ1N to 9ZZ1A", "9ZZ1N to 9ZZ1D"]],
+  ])("stays linked as it was when NDEX adds an equal %s a month later", async (_, own, plans, linked) => {
+    const [first, second] = ["9ZZ1D", "9ZZ1A"].map((id) => account(id, `Cash-${id.at(-1)}`, "CAD", [deposit, own])) as [AccountSpec, AccountSpec];
+    const [one, two] = [plans, [...plans, ...plans]].map((rows) => account("9ZZ1N", "TFSA-N", "CAD", rows)) as [AccountSpec, AccountSpec];
+    await save(await report([first, one]));
+    expect((await save(await report([second, first, two]))).batch).toMatchObject({ status: "complete", replaced: 0, problems: [] });
+    expect(pairs()).toEqual(linked);
+  });
+
   // The same units on one day, from 9ZZ1D to 9ZZ1M and on to 9ZZ1N.
   const units = (code: string, quantity: string): Row => [DAY, DAY, "ZCS", "BMO SHORT CORP BD", code, quantity, "0.00"];
   const [from, to] = [account("9ZZ1D", "Cash-D", "CAD", [deposit, buy, units("TFROUT", "-5")]), account("9ZZ1N", "TFSA-N", "CAD", [units("TFR-IN", "5")])];
@@ -559,6 +639,15 @@ describe("a transfer", () => {
       expect((await save(await report(accounts))).batch).toMatchObject({ status: "complete", problems: [] });
       expect(pairs()).toEqual(linked);
     }
+  });
+
+  it("is linked when NDEX books the account that units passed through a month later, on their way to the listing in the other country", async () => {
+    const dollars = account("9ZZ1F", "Cash USD-F", "USD", [units("TFR-IN", "5")]);
+    await save(await report([from, dollars]));
+    expect(pairs()).toEqual([]);
+    expect((await save(await report([from, through, dollars]))).batch).toMatchObject({ status: "complete", replaced: 1, problems: [] });
+    expect(pairs()).toEqual(["9ZZ1D to 9ZZ1M"]);
+    for (const accounts of [[from, through, dollars], [from, dollars]]) expect(await planImport(host, await report(accounts))).toMatchObject({ toCreate: [], toReplace: [], blockers: [] });
   });
 
   it("is not made up from equal money that left one account and arrived in another", async () => {

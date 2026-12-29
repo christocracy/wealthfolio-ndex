@@ -8,6 +8,8 @@ import {
 } from "./types";
 
 export const ACTIVITY_TITLE = "Client Activity Report";
+/** NDEX can print only the last three characters of its account numbers. */
+export const SHORTENED = 'This report shows only the end of each account number. Untick "Display confidential client/account Ids" on NDEX\'s report page, then export all of these reports again';
 
 const HEADING_LINES = new Set([
   "Symbol,", "Account Trade Settlement Activity Total", "CUSIP Description Quantity",
@@ -59,10 +61,10 @@ export function parseActivityReport(
       const text = lineText(line);
       if (HEADING_LINES.has(text)) continue;
 
-      const account = /^Account: (.+?) \((\w+)\)( \(CLOSED\))?$/.exec(text);
+      const account = /^Account: (.+?) \(([^()]+)\)( \(CLOSED\))?$/.exec(text);
       if (account) {
         if (current) throw new ReportFormatError("A new account starts before the previous one closes", p);
-        current = { accountId: account[2]!, label: account[1]!, closed: Boolean(account[3]), rows: [] };
+        current = { accountId: account[2]!.trim(), label: account[1]!, closed: Boolean(account[3]), rows: [] };
         continue;
       }
       const currency = /^Amount Currency: ([A-Z]{3})$/.exec(text);
@@ -89,8 +91,8 @@ export function parseActivityReport(
         if (!current) throw new ReportFormatError("An activity appears outside any account", p);
         const parsed = parseRow(line, cols, p);
         if (parsed.row.accountId !== current.accountId)
-          throw new ReportFormatError(
-            `Row account ${parsed.row.accountId} is listed under ${current.accountId}`, p);
+          throw new ReportFormatError(parsed.row.accountId.slice(-3) === current.accountId.slice(-3)
+            ? SHORTENED : `Row account ${parsed.row.accountId} is listed under ${current.accountId}`, p);
         parsed.row.rowOnPage = ++rowOnPage;
         parsed.row.sequence = ++sequence;
         current.rows.push(parsed.row);

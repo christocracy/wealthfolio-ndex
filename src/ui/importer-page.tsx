@@ -157,8 +157,8 @@ export function ImporterPage({ host, visit }: { host: ImportHost & MonthlyHost; 
               <PlanView plan={plan} />
               <div className="flex items-center gap-3">
                 <Button disabled={busy || plan.blockers.length > 0 || nothingToDo} onClick={() => save(plan)}>
-                  {plan.toCreate.length ? `Import ${count(plan.toCreate.length, "activity", "activities")}` : plan.toReplace.length ? "Import the corrections"
-                    : plan.finishes ? "Finish the import" : newSnapshots ? "Save reported figures" : plan.coversMore ? "Count these days as imported" : plan.blockers.length ? "Import" : "Nothing new to import"}
+                  {plan.toCreate.length ? `Import ${count(plan.toCreate.length, "activity", "activities")}` : plan.toReplace.length ? "Import the corrections" : plan.blockers.length ? "Import"
+                    : plan.finishes ? "Finish the import" : newSnapshots ? "Save reported figures" : plan.coversMore ? "Count these days as imported" : "Nothing new to import"}
                 </Button>
                 <Button variant="outline" disabled={busy} onClick={() => setPlan(null)}>Cancel</Button>
               </div>

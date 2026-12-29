@@ -26,7 +26,7 @@ const group = (plan: ImportPlan, id: string) => plan.reconciliation!.groups.find
 const messages = (plan: ImportPlan, code: string) => plan.diagnostics.filter((d) => d.code === code).map((d) => d.message);
 const KNOWN = { "CLF|CAD": "16.6667", "CLF|USD": "71.429", "EWL|USD": "50" };
 const WITHOUT = { "CLF|CAD": null, "CLF|USD": null, "EWL|USD": "50" };
-const DROP_ALL = "Choose Cancel, then drop all of these reports in again, together with NDEX's Realized and Unrealized Gain and Loss Reports. Those two and the activity report have to cover 2030-01-01 to 2030-02-28";
+const DROP_ALL = 'Choose Cancel. Export all of these reports again, together with NDEX\'s Realized and Unrealized Gain and Loss Reports. Start the activity report and the realized gains on 2030-01-01, and leave their end on "Current Date"';
 const NOT_YET = "NDEX's gains reports do not settle it yet, but later ones may. If you know what one unit had cost, enter it after the import, under Cost Basis in Wealthfolio";
 /** The end of the notice about costs that are missing. */
 const advice = (plan: ImportPlan) => messages(plan, "MISSING_COST").map((m) => m.split("so gains are overstated. ")[1]);
@@ -99,7 +99,7 @@ describe("costs that come after the import", () => {
   it("are asked for again by the next month's report, for all transfers that still have none", async () => {
     await save(await report());
     const next = await planImport(host, [await report({ end: "March 31, 2030", closingDate: "2030/03/31" })]);
-    expect(messages(next, "MISSING_COST")).toEqual([expect.stringMatching(/for 2 transfers of securities\. .* have to cover 2030-01-01 to 2030-03-31$/)]);
+    expect(messages(next, "MISSING_COST")).toEqual([expect.stringMatching(/for 2 transfers of securities\. .* on 2030-01-01, and leave their end on "Current Date"$/)]);
   });
 
   it.each([["before", false], ["right after", true]])("keep your note when the import is cut off %s the new activities are saved, and then finished", async (_, lost) => {
@@ -276,18 +276,15 @@ describe("gains reports", () => {
     expect(advice(plan)).toEqual([`${NOT_YET}: 9ZZ1D 2030-01-02 transfer in 100 ABX`]);
   });
 
-  it("settle nothing for units that were there before the activity report starts, and the notice says from when to export", async () => {
+  it("settle nothing when the realized gains start later, and the notice says from when to export", async () => {
     await save(await own([arrived], january));
-    const february = { start: "February 1, 2030", openingDate: "2030/01/31" };
     const more: Row[] = [["2030/02/05", "2030/02/05", ...GOLD, "TFR-IN", "50", "0.00"], ["2030/02/10", "2030/02/11", ...GOLD, "SELL", "-20", "500.00"]];
     const gainsOf = async (from: string) => [await realized([["2030/02/11", GOLD[1], "-20", "500.00", "", "300.00"]], `From ${from} 1, 2030 to February 28, 2030`),
       await unrealized([[...GOLD, "130", "15.0000", "1,950.00", "2,000.00"]])];
-    for (const documents of [[await own(more, february), ...await gainsOf("February")], [await own([arrived, ...more]), ...await gainsOf("February")], [await own(more, february), ...await gainsOf("January")]]) {
-      const plan = await planImport(host, documents);
-      expect([plan.blockers, plan.toCreate.filter((a) => a.type === "TRANSFER_IN").map((a) => a.flags), messages(plan, "MISSING_COST")])
-        .toEqual([[], [["MISSING_COST"]], [expect.stringMatching(/for 2 transfers of securities\./)]]);
-      expect(messages(plan, "MISSING_COST")[0]).toContain(DROP_ALL);
-    }
+    const short = await planImport(host, [await own([arrived, ...more]), ...await gainsOf("February")]);
+    expect([short.blockers, short.toCreate.filter((a) => a.type === "TRANSFER_IN").map((a) => a.flags), messages(short, "MISSING_COST")])
+      .toEqual([[], [["MISSING_COST"]], [expect.stringMatching(/for 2 transfers of securities\./)]]);
+    expect(messages(short, "MISSING_COST")[0]).toContain(DROP_ALL);
     // With all of them from the first day, nothing is left to ask for. But two transfers are in every figure.
     const whole = await planImport(host, [await own([arrived, ...more]), ...await gainsOf("January")]);
     expect(advice(whole)).toEqual([`${NOT_YET}: 9ZZ1D 2030-02-05 transfer in 50 ABX; 9ZZ1D 2030-01-02 transfer in 100 ABX`]);
@@ -297,7 +294,7 @@ describe("gains reports", () => {
     const old = await report();
     const alone = await planImport(host, await gains());
     expect(alone).toMatchObject({ toCreate: [], snapshots: [], blockers: [], reconciliation: null });
-    expect(messages(alone, "GAINS_ALONE")).toEqual([expect.stringMatching(/Drop them together with your newest one\. All of them have to cover the same days$/)]);
+    expect(messages(alone, "GAINS_ALONE")).toEqual([expect.stringMatching(/To use them, export all three again, and drop them in together$/)]);
     await save(await report());
     const late = await planImport(host, [old, ...await gains()]);
     expect([late.activity, messages(late, "GAINS_ALONE").length, messages(late, "OLDER_REPORT").length]).toEqual([null, 1, 1]);
@@ -352,9 +349,21 @@ describe("gains reports", () => {
     for (const documents of [[whole, late], [late, whole]]) expect(group(await planImport(host, [activities, ...documents, units]), "book-cost")!.checks).toHaveLength(3);
   });
 
+  // NDEX does not say how it marks the digits that it leaves out.
+  it.each(["", "XX", "**", "00"])("stop the import when they show only the end of each account number, with %j in front", async (mark) => {
+    const short = <T extends { id: string }>(accounts: T[]) => accounts.map((a) => ({ ...a, id: mark + a.id.slice(-3) }));
+    const [full, cut] = [await gains(), [await read(realizedPdf(short(sales()))), await read(unrealizedPdf(short(holdings())))]];
+    // Alone, the other one would pass for all there is.
+    for (const both of [cut, [cut[0]!, full[1]!], [full[0]!, cut[1]!]])
+      expect(await planImport(host, [await report(), ...both])).toMatchObject({ ...unchanged, blockers: [expect.stringMatching(/^This report shows only the end of each account number\./)], diagnostics: [] });
+  });
+
   it("have to be from the same household as the activity report", async () => {
     const other = await realized("400.00");
-    other.sections[0]!.header.householdId = "8XX-900";
-    expect((await planImport(host, [await own([arrived, sold]), other])).blockers).toEqual(["These reports belong to different households"]);
+    // The second one ends like the right one.
+    for (const householdId of ["8XX-900", "8XX-100", "**900"]) {
+      other.sections[0]!.header.householdId = householdId;
+      expect((await planImport(host, [await own([arrived, sold]), other])).blockers).toEqual(["These reports belong to different households"]);
+    }
   });
 });

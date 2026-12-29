@@ -41,7 +41,7 @@ export function lastWeekday(date: string): string {
   return iso(d);
 }
 
-export const weekdayBefore = (date: string): string => lastWeekday(iso(new Date(Date.parse(date) - 86_400_000)));
+const weekdayBefore = (date: string): string => lastWeekday(iso(new Date(Date.parse(date) - 86_400_000)));
 
 /** Whether prices up to the first day also give the value on the second. One weekday without any can be a holiday, but not two. */
 export const reaches = (priced: string, date: string): boolean => priced >= weekdayBefore(lastWeekday(date));
@@ -53,11 +53,12 @@ export function localToday(now = new Date()): string {
 
 export function monthlyStatus(saved: SavedReports, today: string): MonthlyStatus {
   const reportsFor = (month: string): ReportNeeded[] => {
-    const [enough, to] = [lastWeekday(lastDay(month)), lastDay(month)];
+    // NDEX's "Current Date" is a business day. Nothing is booked on a weekend, so that is enough.
+    const to = lastWeekday(lastDay(month));
     return [
-      // NDEX can cancel a trade in a later month, under its old date. A report that starts in between lacks the trade and cannot be imported.
-      { report: "activity", from: saved.coveredFrom || null, to, have: saved.coveredTo >= enough },
-      { report: "position", from: null, to, have: (saved.positionDate ?? "") >= enough },
+      // NDEX can cancel a trade in a later month, under its old date. A report that starts in between lacks the trade, so the import refuses it.
+      { report: "activity", from: saved.coveredFrom || null, to, have: saved.coveredTo >= to },
+      { report: "position", from: null, to, have: (saved.positionDate ?? "") >= to },
       // Otherwise the return of a month that was skipped would never be asked for.
       { report: "performance", from: saved.coveredFrom || null, to, have: saved.months.includes(month) },
     ];

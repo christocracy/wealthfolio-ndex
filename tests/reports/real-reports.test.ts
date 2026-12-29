@@ -192,8 +192,8 @@ describe.skipIf(!available)("real NDEX reports", () => {
 
   /**
    * NDEX's reports go by the day it entered a row, which it does not print. It lists rows in that order, so none was entered
-   * before the latest trade date above it. It enters corrections of older trades with their old dates, so such a report has
-   * to start on the first day. Reports by either date it does print can start where the last one ended.
+   * before the latest trade date above it. Each report starts on the first day, because NDEX enters corrections of older trades
+   * with their old dates.
    */
   it.each(["entered", "tradeDate", "settlementDate"] as const)("gives the same result month by month as all at once, when reports go by the day %s", async (by) => {
     const monthly = section<PerformanceReport>("performance").months.map((m) => m.period);
@@ -204,17 +204,18 @@ describe.skipIf(!available)("real NDEX reports", () => {
     }));
     const dated = (r: ActivityReport["accounts"][number]["rows"][number]) => (by === "entered" ? entered.get(r)! : r[by]);
     /** The report NDEX would have printed for part of the period. */
-    const part = (from: string, to: string): ParsedDocument => {
+    const part = (to: string, from = periodStart!, numberOf = (id: string) => id): ParsedDocument => {
       const accounts = activity.accounts.map((a) => {
         const sum = (keep: (d: string) => boolean) => a.rows.filter((r) => keep(dated(r))).reduce((s, r) => s.plus(r.amount ?? 0), new Decimal(a.openingCash));
-        return { ...a, rows: a.rows.filter((r) => dated(r) >= from && dated(r) <= to), openingDate: dayBefore(from), closingDate: to, openingCash: sum((d) => d < from).toFixed(2), closingCash: sum((d) => d <= to).toFixed(2) };
+        const rows = a.rows.filter((r) => dated(r) >= from && dated(r) <= to).map((r) => ({ ...r, accountId: numberOf(r.accountId) }));
+        return { ...a, accountId: numberOf(a.accountId), rows, openingDate: dayBefore(from), closingDate: to, openingCash: sum((d) => d < from).toFixed(2), closingCash: sum((d) => d <= to).toFixed(2) };
       });
       const report = { ...activity, accounts, header: { ...activity.header, periodStart: from, periodEnd: to, createdOn: to } };
       return { fileName: `${to}.pdf`, sha256: `part-${from}-${to}`, sections: [report], unused: [], diagnostics: [], pageCount: 1 };
     };
     const live = new FakeHost();
     const [first, ...others] = monthly.slice(-4);
-    await commitImport(live, await planImport(live, [part(periodStart!, lastDay(first!))]), undefined, new Date(Date.UTC(2030, 0, 1)));
+    await commitImport(live, await planImport(live, [part(lastDay(first!))]), undefined, new Date(Date.UTC(2030, 0, 1)));
     let covered = lastDay(first!);
     // The last month of the report is not over yet.
     for (const [i, end] of [...others.map(lastDay), periodEnd!].entries()) {
@@ -222,15 +223,18 @@ describe.skipIf(!available)("real NDEX reports", () => {
       const due = await readStatus(live, `${nextMonth(month)}-02`);
       expect(due).toMatchObject({ month, due: true });
       expect(due.reports.find((r) => r.report === "activity")).toMatchObject({ from: periodStart, have: false });
-      const p = await planImport(live, [part(by === "entered" ? periodStart! : plusDays(covered, 1), end)]);
+      // Only the last month, or with shortened account numbers, it is refused and says what to change.
+      expect((await planImport(live, [part(end, plusDays(covered, 1))])).blockers, month).toEqual([expect.stringContaining(`Export it again from ${periodStart}`)]);
+      for (const mark of ["", "XXXX", "****"])
+        expect((await planImport(live, [part(end, undefined, (id) => mark + id.slice(-3))])).blockers, month).toEqual([expect.stringContaining('Untick "Display confidential client/account Ids"')]);
+      const p = await planImport(live, [part(end)]);
       expect(p.blockers, month).toEqual([]);
-      if (by !== "entered") expect(p.toReplace, month).toEqual([]);
       expect((await commitImport(live, p, undefined, new Date(Date.UTC(2030, 0, 2 + i)))).verified, month).toBe(true);
       covered = end;
     }
     const essence = (h: FakeHost) => h.rows.map((r) => [r.activityType, r.date, r.assetSymbol, r.quantity, r.amount, r.accountId && h.accountRows.find((a) => a.id === r.accountId)!.accountNumber, Boolean(r.group)].join("|")).sort();
     const whole = new FakeHost();
-    await commitImport(whole, await planImport(whole, [part(periodStart!, periodEnd!)]));
+    await commitImport(whole, await planImport(whole, [part(periodEnd!)]));
     const [a, b] = [essence(live), essence(whole)];
     // Counts only, so that a failure prints no private row.
     expect([a.length, a.filter((x, i) => x !== b[i]).length]).toEqual([b.length, 0]);

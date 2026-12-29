@@ -127,6 +127,7 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
     diagnostics.push(issue("warning", "UNMATCHED_WITHHOLDING", tax, "This withholding tax has no matching dividend"));
   }
 
+  const mayPair = (a: SourceRow, b: SourceRow) => [[a, b] as const, [b, a] as const].every(([x, y]) => (options.paired?.get(x.id) ?? y.id) === y.id);
   const pair = (out: SourceRow, into: SourceRow, category: string) => {
     // Units can move to the same security's listing in the other country. Wealthfolio has two securities then, and links only equal ones.
     const isSame = !out.symbol || venueOf(out) === venueOf(into);
@@ -158,7 +159,7 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
   for (const out of byRule("contribution-out")) {
     const target = accountMentioned(out.description);
     const into = rows.find((r) =>
-      free(r) && r.code === "CONT" && r.accountId === target && sameDays(r, out) &&
+      free(r) && r.code === "CONT" && r.accountId === target && sameDays(r, out) && mayPair(out, r) &&
       D(r.amount).eq(D(out.amount).neg()));
     if (into) pair(out, into, "contribution");
     else unpaired(out, "The registered account that received this contribution was not found");
@@ -170,7 +171,7 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
   const withdrawals = byRule("plan-withdrawal");
   for (const out of withdrawals.filter((r) => D(r.amount).isNegative())) {
     const candidates = withdrawals.filter((r) =>
-      free(r) && r.code === out.code && r.accountId !== out.accountId && sameDays(r, out) &&
+      free(r) && r.code === out.code && r.accountId !== out.accountId && sameDays(r, out) && mayPair(out, r) &&
       ownerOf(r.accountId) === ownerOf(out.accountId) && D(r.amount).eq(D(out.amount).neg()));
     if (candidates.length === 1) pair(out, candidates[0]!, out.code === "HBP" ? "home-buyers-plan" : "plan-withdrawal");
     else unpaired(out, "The account that received this plan withdrawal was not found");
@@ -179,9 +180,8 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
 
   // A transfer is internal only when both legs are in the household.
   const transfers = byRule("transfer");
-  const mayPair = (a: SourceRow, b: SourceRow) => (options.paired?.get(a.id) ?? b.id) === b.id;
   const fits = (out: SourceRow, r: SourceRow) => !isOut(r) && r.accountId !== out.accountId && sameDays(r, out) && r.symbol === out.symbol &&
-    mayPair(out, r) && mayPair(r, out) && ownerOf(r.accountId) === ownerOf(out.accountId) &&
+    mayPair(out, r) && ownerOf(r.accountId) === ownerOf(out.accountId) &&
     (out.symbol ? D(r.quantity).eq(D(out.quantity).neg())
       : r.currency === out.currency && D(r.amount).eq(D(out.amount).neg()));
   /** All equal transfers of one day that can belong together, directly or through one another. */

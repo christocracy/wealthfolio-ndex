@@ -9,7 +9,7 @@ export interface PageFrame {
 
 const LONG = "[A-Za-z]+ \\d{1,2}, \\d{4}";
 
-const WHO = /^FOR: (.+) \(#([\w-]+)\)$/;
+const WHO = /^FOR: (.+) \(#([^()]+)\)$/;
 const PERIOD = new RegExp(`^(?:From ${LONG} to|As at) ${LONG}`);
 /** Some reports print the advisor on the same line, in front of it. */
 const CREATED = new RegExp(`(?:^| )Created on ${LONG}$`);

@@ -38,7 +38,7 @@ export function parseUnrealizedGains(pages: PageText[]): { report: UnrealizedGai
   return { report: { kind: "unrealized-gains", header, holdings }, diagnostics: [] };
 }
 
-const ACCOUNT = /^Account: .+? \((\w+)\)(?: \(CLOSED\))?$/;
+const ACCOUNT = /^Account: .+? \(([^()]+)\)(?: \(CLOSED\))?$/;
 /** One report prints a total on one line, the other its name and figures on three: "Total for", the figures, "Account". */
 const TOTAL = /^(?:-?\d+\.\d % )?(?:Total for)? ?(Account|Household)?$/;
 const WEIGHT = /^-?\d+\.\d %$/;
@@ -94,7 +94,7 @@ function readAccounts<Row extends { accountId: string; description: string; page
       const ends = TOTAL.exec(text);
       if (opened && !isFigures) {
         if (account) throw new ReportFormatError(`Account ${account.id} has no total`, p);
-        account = { id: opened[1]!, rows: [] };
+        account = { id: opened[1]!.trim(), rows: [] };
       } else if (!ends && layout.begins.test(words[0] ?? "")) {
         if (!account) throw new ReportFormatError("A security appears outside any account", p);
         const [quantity, one, other] = ["quantity", ...layout.added].map((c) => figures[c]);

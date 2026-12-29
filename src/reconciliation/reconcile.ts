@@ -60,18 +60,12 @@ export function reconcileNormalizedCash(report: ActivityReport, state: LedgerSta
 }
 
 /** Units per account from raw rows against units per account after mapping. */
-export function reconcileAccountUnits(
-  report: ActivityReport, state: LedgerState, openingUnits: LedgerState["units"] = new Map(),
-): CheckGroup {
+export function reconcileAccountUnits(report: ActivityReport, state: LedgerState): CheckGroup {
   const checks: Check[] = [];
   for (const a of report.accounts) {
     const raw = new Map<string, Decimal>();
     for (const r of a.rows)
       if (r.symbol && r.quantity) raw.set(r.symbol, (raw.get(r.symbol) ?? new Decimal(0)).plus(r.quantity));
-    for (const [key, units] of openingUnits.get(a.accountId) ?? []) {
-      const symbol = symbolOf(key);
-      raw.set(symbol, (raw.get(symbol) ?? new Decimal(0)).plus(units));
-    }
     const mapped = new Map<string, Decimal>();
     for (const [key, units] of state.units.get(a.accountId) ?? [])
       mapped.set(symbolOf(key), (mapped.get(symbolOf(key)) ?? new Decimal(0)).plus(units));
@@ -190,14 +184,12 @@ export function reconcileBookCost(report: ActivityReport, figures: Figure[], cos
 const heldIn = (report: ActivityReport, accountId: string, symbol: string): string =>
   `${symbol} in ${report.accounts.find((a) => a.accountId === accountId)?.label ?? "another account"} (${accountId})`;
 
-/** What is already in Wealthfolio must match where this report starts. */
-export function reconcileContinuity(report: ActivityReport, stored: LedgerState | undefined): CheckGroup {
+/** Every report starts on the first day of all, so nothing may come before it. */
+export function reconcileOpeningCash(report: ActivityReport): CheckGroup {
   return {
-    id: "continuity", title: "Opening balances",
-    note: "Cash already imported up to the day before this report, against its opening balances. If they differ, something before it is missing or was changed.",
-    checks: report.accounts.map((a) => check(
-      a.accountId, `${a.label} (${a.accountId}) ${a.currency}`, new Decimal(a.openingCash),
-      stored?.cash.get(a.accountId) ?? new Decimal(0))),
+    id: "opening-cash", title: "Opening balances",
+    note: "Cash that an account held before this report starts. Any would mean that earlier activities are missing.",
+    checks: report.accounts.map((a) => check(a.accountId, `${a.label} (${a.accountId}) ${a.currency}`, new Decimal(a.openingCash), new Decimal(0))),
   };
 }
 
@@ -220,23 +212,13 @@ export function reconcile(input: {
   activity: ActivityReport;
   normalized: NormalizationResult;
   positions?: PositionReport;
-  /** Activities already imported, replayed up to the report's opening date. */
-  stored?: LedgerState;
   /** What NDEX's gains reports say. Those of another day than the activity report's last one are only named. */
   gains?: { trace: Trace; costOf: CostOf; holdings: Holding[] | null; holdingsDate: string | null; salesDate: string | null };
 }): Reconciliation {
   const { activity, normalized, positions, gains } = input;
   const skipped: string[] = [];
-  const state = replay(normalized.activities.map(asPrinted), {
-    cash: new Map(activity.accounts.map((a) => [a.accountId, new Decimal(a.openingCash)])),
-    units: input.stored?.units,
-  });
-  const groups = [
-    reconcileContinuity(activity, input.stored),
-    reconcileRawCash(activity),
-    reconcileNormalizedCash(activity, state),
-    reconcileAccountUnits(activity, state, input.stored?.units),
-  ];
+  const state = replay(normalized.activities.map(asPrinted), { cash: new Map(activity.accounts.map((a) => [a.accountId, new Decimal(a.openingCash)])) });
+  const groups = [reconcileOpeningCash(activity), reconcileRawCash(activity), reconcileNormalizedCash(activity, state), reconcileAccountUnits(activity, state)];
   if (!positions) skipped.push("Household units and cash: no position report was provided");
   else {
     groups.push(reconcilePositionReport(positions));

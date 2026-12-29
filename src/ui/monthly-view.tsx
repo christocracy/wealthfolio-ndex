@@ -28,8 +28,8 @@ export function DueView({ status }: { status: MonthlyStatus }) {
           <li key={r.report} className="flex items-center justify-between gap-4 p-4 text-sm">
             <div>
               <p className="font-medium">{REPORTS[r.report]}</p>
-              <p className="text-muted-foreground">{r.report === "activity" ? `${r.from ?? "The day your accounts were opened"} to ${r.to}` : r.report === "position" ? `As of ${r.to}` : `${r.from ? monthLabel(r.from.slice(0, 7)) : "The month your accounts were opened"} to ${month}`}</p>
-              {r.report === "activity" && <p className="text-muted-foreground">From the first day every time, because NDEX can still change old trades.</p>}
+              <p className="text-muted-foreground">{r.report === "activity" ? `${r.from ?? "The day your accounts were opened"} to ${r.to} or later` : r.report === "position" ? "As of the last day of the activity report" : `${r.from ? monthLabel(r.from.slice(0, 7)) : "The month your accounts were opened"} to ${month}`}</p>
+              {r.report === "activity" && <p className="text-muted-foreground">Start on the same day every time. A later start is refused, because NDEX can still change old trades.</p>}
             </div>
             {status.due && <Badge variant={r.have ? "success" : "secondary"}>{r.have ? "Imported" : "Needed"}</Badge>}
           </li>
@@ -37,10 +37,10 @@ export function DueView({ status }: { status: MonthlyStatus }) {
       </ul>
       {status.due && (
         <p className="text-muted-foreground text-sm">
-          Best added every month, although an import works without them: the Realized Gain and Loss Report for the same days as the
-          activity report, and the Unrealized Gain and Loss Report as of {status.reports[0]!.to}. They fill in book costs that the activity
-          report does not show, and correct them when NDEX does. Drop them in together with the activity report, even if that one is already
-          imported.
+          Best added every month, although an import works without them: the Realized and Unrealized Gain and Loss Reports. They fill in book
+          costs that the activity report does not show, and correct them when NDEX does. Start the realized gains on the same day as the
+          activity report. The unrealized gains have no dates to choose, so leave the end of the activity, position and realized gains reports
+          on “Current Date”. Then all four end on the same day. Drop them in together, even if the activity report is already imported.
         </p>
       )}
     </Section>

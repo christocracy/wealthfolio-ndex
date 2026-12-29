@@ -1,7 +1,6 @@
 import Decimal from "decimal.js";
 import type { Holding, RealizedSale } from "../ingestion/types";
 import type { CostSource, NormalizationResult, NormalizedActivity } from "../normalization/types";
-import type { LedgerState } from "./ledger";
 
 /**
  * NDEX prints what the units that were sold, or are still held, had cost. That is
@@ -52,11 +51,8 @@ const positionKey = (accountId: string, symbol: string) => `${accountId}|${symbo
 const symbolOf = (key: string) => key.slice(key.indexOf("|") + 1);
 
 /** Follows every position through its activities, and finds the position behind each cost that NDEX prints. */
-export function tracePrinted(activities: NormalizedActivity[], printed: PrintedCosts, opening: LedgerState["units"] = new Map()): Trace {
+export function tracePrinted(activities: NormalizedActivity[], printed: PrintedCosts): Trace {
   const positions = new Map<string, Position>();
-  // What was held before the first activity has a cost that nothing here tells.
-  for (const [accountId, held] of opening)
-    for (const [key, units] of held) if (!units.isZero()) positions.set(positionKey(accountId, key.slice(0, key.lastIndexOf("@"))), { ...EMPTY(), units, isTraced: false });
   const figures: Figure[] = [];
   const { matched, unmatched } = matchSales(activities, printed.sales);
   const sent = new Map<string, { part: Position; currency: string }>();
@@ -94,7 +90,7 @@ export function tracePrinted(activities: NormalizedActivity[], printed: PrintedC
     const key = positionKey(h.accountId, h.symbol);
     const position = positions.get(key);
     // An account that the activity report leaves out says nothing about the others.
-    if (currencies.has(h.accountId) || opening.has(h.accountId)) listed.set(key, new Decimal(h.quantity).plus(listed.get(key) ?? 0));
+    if (currencies.has(h.accountId)) listed.set(key, new Decimal(h.quantity).plus(listed.get(key) ?? 0));
     if (position?.isTraced && position.units.eq(h.quantity) && !position.units.isZero() && h.currency === currencies.get(h.accountId))
       figures.push({
         source: { report: "unrealized-gains", sha256: h.sha256, page: h.page }, bookValue: new Decimal(h.bookValue),
