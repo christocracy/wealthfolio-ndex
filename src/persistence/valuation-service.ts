@@ -11,7 +11,7 @@ import { checkPrices, printedRate, type PriceCheck, type Trade } from "../valuat
 import { distinctSplits, type BookedSplit, type DayPrice, type PriceBook, type Rate, type RateBook } from "../valuation/prices";
 import { lastDay, lastWeekday } from "../workflow/schedule";
 import { importedAccounts } from "./accounts";
-import { completeRecords, goneAccounts, INCOMPLETE, keptRecords, unfinishedBatches, type SnapshotReport } from "./batches";
+import { completeRecords, coverageOf, enteredUntil, goneAccounts, INCOMPLETE, keptRecords, lastDayIn, unfinishedBatches, type SnapshotReport } from "./batches";
 import type { ImportHost } from "./host";
 import { readAccounts, type Progress } from "./import-service";
 import { edits, storedToLedger } from "./mapping";
@@ -123,7 +123,11 @@ export async function savedReports(host: Pick<ValuationHost, "storage">) {
   let returns: RorSummary | null = null;
   const records = await completeRecords(host);
   // An import without an activity report has no start.
-  const coveredTo = records.reduce((d, { summary: { periodStart, periodEnd } }) => (periodStart && periodEnd! > d ? periodEnd! : d), "");
+  const periods = records.flatMap(({ summary: { periodStart, periodEnd } }) => (periodStart ? [{ from: periodStart, to: periodEnd! }] : []));
+  const coveredFrom = periods.map((p) => p.from).sort()[0] ?? "";
+  const coveredTo = periods.map((p) => p.to).sort().at(-1) ?? "";
+  // A report that was printed before its last day lacks what NDEX entered after that.
+  const enteredTo = records.map(coverageOf).flatMap((c) => (c.from ? [enteredUntil(c)] : [])).sort().at(-1) ?? "";
   const raw = await Promise.all([...new Set(records.flatMap((r) => r.snapshots.map((s) => s.key)))].map((key) => host.storage.get(key)));
   // NDEX can correct a month afterwards, so the report it printed last counts.
   const reports = raw.flatMap((text) => (text ? [JSON.parse(text) as SnapshotReport] : []))
@@ -131,13 +135,13 @@ export async function savedReports(host: Pick<ValuationHost, "storage">) {
   for (const report of reports) {
     if (report.header.currency !== BASE) throw new Error(`The saved ${report.kind} report is in ${report.header.currency}, not ${BASE}`);
     // A month that was still running when the report was made says nothing about its end.
-    const ended = (month: string, by = report.header.periodEnd!) => by >= lastWeekday(lastDay(month));
+    const ended = (month: string, to = report.header.periodEnd!) => enteredUntil({ to, createdOn: report.header.createdOn }) >= lastWeekday(lastDay(month));
     if (report.kind === "performance") report.months.filter((m) => ended(m.period)).forEach((m) => months.set(m.period, m));
     else if (report.kind === "ror-summary") {
       if (ended(report.endingDate.slice(0, 7), report.endingDate) && (!returns || report.endingDate > returns.endingDate)) returns = report;
-    } else if (!position || report.header.periodEnd! > position.header.periodEnd!) position = report;
+    } else if (!position || lastDayIn(report) >= lastDayIn(position)) position = report;
   }
-  return { months: [...months.values()].sort((a, b) => a.period.localeCompare(b.period)), position: position as PositionReport | null, returns: returns as RorSummary | null, coveredTo };
+  return { months: [...months.values()].sort((a, b) => a.period.localeCompare(b.period)), position: position as PositionReport | null, returns: returns as RorSummary | null, coveredFrom, coveredTo, enteredTo };
 }
 
 function tradesOf(stored: Awaited<ReturnType<typeof readAccounts>>["stored"]): Trade[] {

@@ -1,4 +1,5 @@
 /** Draws fictional reports with NDEX's page layout, so tests use the real PDF path. */
+import Decimal from "decimal.js";
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 
 export type Row = [trade: string, settle: string, symbol: string, description: string, code: string, quantity: string, amount: string];
@@ -145,5 +146,124 @@ export async function positionPdf(asAt: string, usdRate: string, lines: Position
     if (l.income) s.right(758.5, y, l.income, 8);
   });
   s.right(761, 25, "1/1");
+  return doc.save();
+}
+
+export interface GainsAccount<Line> { id: string; label: string; currency?: "USD"; closed?: boolean; lines: Line[] }
+/** The gain is what the sale brought in after the commission, less the book value. */
+export type SaleLine = [settled: string, name: string, units: string, proceeds: string, commission: string, book: string];
+export type HoldingLine = [symbol: string, name: string, units: string, average: string, book: string, market: string];
+
+const plain = (v: string) => new Decimal(v.replace(/,/g, "") || 0);
+const money = (v: Decimal) => v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const sum = (values: Decimal[]) => values.reduce((s, v) => s.plus(v), new Decimal(0));
+/** Prints figures at the right edges of their columns, each with the currency in front when it is not the report's own. */
+const figures = (s: Sheet, y: number, edges: number[], values: string[], currency?: string, from = 1) => values.forEach((v, i) => {
+  if (!v) return;
+  s.right(edges[i]!, y, v, 8);
+  if (currency && i >= from && !v.endsWith("%")) s.right(edges[i]! - s.font.widthOfTextAtSize(v, 8) - 2, y, currency, 5);
+});
+
+const SALES = [285.2, 336.2, 387.2, 440.4, 483.8, 547.2, 610.6, 663.8, 715.3, 758.2];
+export async function realizedPdf(accounts: GainsAccount<SaleLine>[], period = "From January 1, 2030 to February 28, 2030", linesPerPage = 3): Promise<Uint8Array> {
+  const { doc, add } = await document();
+  const sheets: Sheet[] = [];
+  let [y, left] = [0, 0];
+  const next = (height: number, isRow = false): Sheet => {
+    if (!sheets.length || y - height < 50 || (isRow && !left--)) {
+      const s = add();
+      sheets.push(s);
+      titles(s, "Household Realized Gain and Loss Report (Realized G/L)", period, "Currency: CAD");
+      const top = sheets.length > 1 ? 6 : 0; // NDEX prints them a little higher after the first page
+      ([[33.8, 469, "Settlement"], [84.8, 469, "Activity"], [121.1, 464, "Description"], [33.8, 459, "Date"], [84.8, 459, "Type"]] as const).forEach(([x, at, text]) => s.left(x, at + top, text));
+      ([[336.2, 469, "Average"], [387.2, 469, "Disposition"], [440.4, 469, "Price"], [483.8, 469, "Currency"], [547.2, 469, "Proceeds of"], [610.6, 469, "Book"], [663.8, 469, "Comm. on"],
+        [715.3, 469, "Gain/Loss"], [758.2, 473, "Gain"], [285.2, 464, "Quantity"], [758.2, 464, "/Loss"], [336.2, 459, "Cost"], [387.2, 459, "Price"], [440.4, 459, "G/L"], [483.8, 459, "G/L"],
+        [547.2, 459, "Disposition"], [610.6, 459, "Value"], [663.8, 459, "Disposition"], [715.3, 459, "($)"], [758.2, 454, "(%)"]] as const).forEach(([edge, at, text]) => s.right(edge, at + top, text));
+      [y, left] = [439 + top, linesPerPage - (isRow ? 1 : 0)];
+    }
+    return sheets.at(-1)!;
+  };
+  const gainOf = ([, , , proceeds, commission, book]: SaleLine) => plain(proceeds).minus(plain(commission)).minus(plain(book));
+  const total = (of: string, lines: SaleLine[], currency?: string) => {
+    const s = next(24);
+    s.left(33.8, y, "Total for", 8);
+    const [proceeds, commission, book] = ([3, 4, 5] as const).map((i) => sum(lines.map((l) => plain(l[i]))));
+    figures(s, y - 5, SALES, ["", "", "", "0.00", "", money(proceeds!), money(book!), money(commission!), money(sum(lines.map(gainOf))), "1.0%"], currency);
+    s.left(33.8, y - 10, of, 8);
+    y -= 38;
+  };
+  for (const a of accounts) {
+    next(40).left(33.8, y, `Account: ${a.label} (${a.id})${a.closed ? " (CLOSED)" : ""}`);
+    y -= 14;
+    for (const line of a.lines) {
+      const [settled, name, units, proceeds, commission, book] = line;
+      const wrapped = name.split("\n");
+      const s = next(9 * wrapped.length + 5, true);
+      s.left(35.5, y, settled, 8); s.left(84.8, y, "SELL", 8);
+      wrapped.forEach((text, i) => s.left(121.1, y - 9 * i, text, 8));
+      const each = (v: string) => plain(v).div(plain(units).abs()).toFixed(4);
+      figures(s, y, SALES, [units, each(book), each(proceeds), money(gainOf(line)), "", proceeds, book, commission, money(gainOf(line)), "1.0%"], a.currency);
+      y -= 9 * (wrapped.length - 1) + 14;
+    }
+    total("Account", a.lines, a.currency);
+  }
+  total("Household", accounts.flatMap((a) => a.lines));
+  sheets.forEach((s, i) => s.right(761, 25, `${i + 1}/${sheets.length}`));
+  return doc.save();
+}
+
+const HELD = [393.3, 466, 538.9, 611.8, 684.7, 757.5];
+export async function unrealizedPdf(accounts: GainsAccount<HoldingLine>[], asAt = "February 28, 2030"): Promise<Uint8Array> {
+  const { doc, add } = await document();
+  const s = add();
+  titles(s, "Household Unrealized Gain and Loss Report", `As at ${asAt}`, "Currency: CAD");
+  s.right(762, 490, "Exchange rate: 1.00 USD = 1.4000 CAD");
+  s.left(255.3, 473, "Symbol/");
+  ([[466, "Average"], [538.9, "Book"], [611.8, "Market"], [684.7, "Unrealized"], [757.5, "Unrealized"]] as const).forEach(([edge, text]) => s.right(edge, 473, text));
+  s.left(35.6, 468, "Weight"); s.left(73.9, 468, "Description"); s.right(393.3, 468, "Quantity");
+  s.left(255.3, 463, "CUSIP");
+  ([[466, "Cost"], [538.9, "Value"], [611.8, "Value"], [684.7, "Gain/Loss ($)"], [757.5, "Gain/Loss (%)"]] as const).forEach(([edge, text]) => s.right(edge, 463, text));
+  let y = 445;
+  const values = (at: number, book: Decimal, market: Decimal, rest: string[], currency?: string) =>
+    figures(s, at, HELD, [...rest, money(book), money(market), money(market.minus(book)), "1.0%"], currency);
+  for (const a of accounts) {
+    s.left(33.8, y, `Account: ${a.label} (${a.id})${a.closed ? " (CLOSED)" : ""}`);
+    for (const [symbol, name, units, average, book, market] of a.lines) {
+      y -= 14;
+      s.left(34.5, y, "1.0 %", 8); s.left(73.9, y, name, 8); s.left(255.3, y, symbol, 8);
+      values(y, plain(book), plain(market), [units, average], a.currency);
+    }
+    y -= 14;
+    s.left(34.5, y, "100.0 %", 8); s.left(73.9, y, "Total for Account", 8);
+    values(y, sum(a.lines.map((l) => plain(l[4]))), sum(a.lines.map((l) => plain(l[5]))), ["", ""], a.currency);
+    y -= 20;
+  }
+  s.left(73.9, y, "Total for Household", 8);
+  values(y, sum(accounts.flatMap((a) => a.lines.map((l) => plain(l[4])))), sum(accounts.flatMap((a) => a.lines.map((l) => plain(l[5])))), ["", ""]);
+  return doc.save();
+}
+
+/** A report that the add-on has no reader for. Like some of NDEX's, it can print its title on the first page only. */
+export async function otherPdf(title = "Charges and Compensation Report", pages = 3, isTitledOnce = true): Promise<Uint8Array> {
+  const { doc, add } = await document();
+  for (let n = 1; n <= pages; n++) {
+    const s = add();
+    if (n === 1 || !isTitledOnce) {
+      s.left(196, 566, title); s.left(196, 552, `FOR: JANE SAMPLE (#${HOUSEHOLD})`); s.left(196, 538, "From January 1, 2030 to February 28, 2030"); s.left(416, 538, "Currency: CAD");
+      s.left(196, 527, "(Process Date)"); s.left(196, 514, "Advisor: AB1C DEFG"); s.left(416, 514, "Created on March 1, 2030");
+    }
+    s.left(35, 400, "Operating fees you paid:"); s.right(580, 400, "100.00");
+    s.right(761, 25, `${n}/${pages}`);
+  }
+  return doc.save();
+}
+
+/** NDEX can print any reports back to back into one file. Each keeps its own page numbers. */
+export async function onePdf(...files: Uint8Array[]): Promise<Uint8Array> {
+  const { doc } = await document();
+  for (const file of files) {
+    const from = await PDFDocument.load(file);
+    for (const page of await doc.copyPages(from, from.getPageIndices())) doc.addPage(page);
+  }
   return doc.save();
 }

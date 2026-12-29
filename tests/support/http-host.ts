@@ -8,7 +8,7 @@ import type { MonthlyHost } from "../../src/persistence/monthly-service";
 import type { RetirementHost } from "../../src/persistence/retirement-service";
 import type { ValuationHost } from "../../src/persistence/valuation-service";
 
-export interface Holding { type: string; symbol: string | null; mic: string | null; currency: string; quantity: string }
+export interface Holding { type: string; symbol: string | null; mic: string | null; currency: string; quantity: string; cost: string | null }
 
 export class HttpHost implements ImportHost, MonthlyHost {
   /** Test-only listing for US tickers, for a server that cannot look them up. */
@@ -135,11 +135,11 @@ export class HttpHost implements ImportHost, MonthlyHost {
   }
 
   async holdings(accountId: string): Promise<Holding[]> {
-    const rows = await this.call<{ holdingType: string; quantity: unknown; localCurrency: string; instrument?: { symbol: string; exchangeMic?: string } }[]>(
+    const rows = await this.call<{ holdingType: string; quantity: unknown; localCurrency: string; costBasis?: { local: unknown }; instrument?: { symbol: string; exchangeMic?: string } }[]>(
       "GET", `/holdings?accountId=${encodeURIComponent(accountId)}`);
     return rows.map((h) => ({
       type: h.holdingType, symbol: h.instrument?.symbol ?? null, mic: h.instrument?.exchangeMic ?? null,
-      currency: h.localCurrency, quantity: String(h.quantity),
+      currency: h.localCurrency, quantity: String(h.quantity), cost: h.costBasis ? String(h.costBasis.local) : null,
     }));
   }
 }

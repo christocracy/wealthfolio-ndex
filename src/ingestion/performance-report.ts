@@ -23,14 +23,17 @@ export function parsePerformanceReport(
   const names = new Map<string, string>();
   let header: ReportHeader | null = null;
   let benchmarks: BenchmarkColumn[] = [];
+  let declared: number | null = null;
 
   for (const page of pages) {
     const p = page.pageNumber;
     const frame = readFrame(toLines(page), PERFORMANCE_TITLE, p);
     header ??= frame.header;
+    declared ??= frame.footer?.of ?? null;
     const firstRow = frame.body.findIndex((l) => periodOf(l) !== null);
-    const headings = frame.body.slice(0, firstRow < 0 ? 0 : firstRow);
-    const rows = frame.body.slice(Math.max(firstRow, 0));
+    // The table grows every month, until the notes below it move to a page without any months. That can repeat the headings, which end with this word.
+    const start = firstRow < 0 ? frame.body.findIndex((l) => l.items.some((i) => i.text.trim() === "Return")) + 1 : firstRow;
+    const [headings, rows] = [frame.body.slice(0, start), frame.body.slice(start)];
     if (firstRow >= 0) benchmarks = readBenchmarkColumns(headings);
 
     const cols = firstRow < 0 ? null : {
@@ -83,6 +86,8 @@ export function parsePerformanceReport(
   }
 
   if (!header || months.length === 0) throw new ReportFormatError("The report contains no months");
+  if (declared !== null && declared !== pages.length)
+    diagnostics.push({ severity: "error", code: "PAGE_COUNT_MISMATCH", message: `The report says it has ${declared} pages, not ${pages.length}` });
   for (const m of months)
     m.benchmarks.forEach((b, i) => { b.name = names.get(benchmarks[i]!.index) ?? null; });
   for (const b of benchmarks)

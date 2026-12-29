@@ -1,5 +1,5 @@
 import type { ActivityImport } from "@wealthfolio/addon-sdk";
-import type { PerformanceReport, PositionReport, RorSummary } from "../ingestion/types";
+import type { PerformanceReport, PositionReport, ReportSection, RorSummary } from "../ingestion/types";
 import type { ImportHost } from "./host";
 
 /** An import that is cut off stays "running", and an undo that is cut off stays "undoing". */
@@ -101,9 +101,17 @@ export const coverageOf = ({ accounts, summary, documents }: BatchRecord): Print
 };
 export const covers = (by: Coverage, of: Coverage): boolean => !of.from
   || (by.from !== null && of.accounts.every((a) => by.accounts.includes(a)) && by.from <= of.from && by.to! >= of.to!);
-/** Whether the first shows all that the second does, as NDEX sees it now: it is the same file, or was printed later. */
+/** Whether the first shows all that the second does, as NDEX sees it now: it is the same file, or knows more. */
 export const replaces = (by: PrintedCoverage, of: PrintedCoverage): boolean => covers(by, of)
-  && (!of.from || by.sha256 === of.sha256 || isNewer(by.createdOn, of.createdOn) === true);
+  && (!of.from || by.sha256 === of.sha256 || knowsMore(by, of) === true);
+
+/** NDEX shows what it had entered by the last day of an activity report, or by the day it printed the report if that came first. */
+export const enteredUntil = ({ to, createdOn }: Pick<PrintedCoverage, "to" | "createdOn">): string => [to!, createdOn?.slice(0, 10) ?? to!].sort()[0]!;
+/** Whether the first can show corrections that the second lacks. Up to the same day, the one printed last does. Null when that is unclear. */
+export function knowsMore(first: PrintedCoverage, second: PrintedCoverage): boolean | null {
+  const [a, b] = [enteredUntil(first), enteredUntil(second)];
+  return a === b ? isNewer(first.createdOn, second.createdOn) : a > b;
+}
 
 /** Whether the first was printed after the second. Null when that is unclear: a day alone says nothing about another report of that day. */
 export function isNewer(first: string | null | undefined, second: string | null | undefined): boolean | null {
@@ -113,8 +121,8 @@ export function isNewer(first: string | null | undefined, second: string | null 
   return a === b ? null : a > b;
 }
 
-/** The unfinished imports that lack nothing once an import with this coverage is verified and these reports are saved. */
-export async function finishedWith(host: Store, by: PrintedCoverage, saving: SnapshotReport[] = []): Promise<BatchRecord[]> {
+/** The unfinished imports that lack nothing once an import with this coverage and these other reports is verified. */
+export async function finishedWith(host: Store, by: PrintedCoverage, dropped: SnapshotReport[]): Promise<BatchRecord[]> {
   const complete = await completeRecords(host);
   const finished: BatchRecord[] = [];
   for (const record of await readBatches(host, isUnfinished)) {
@@ -123,9 +131,9 @@ export async function finishedWith(host: Store, by: PrintedCoverage, saving: Sna
     if (![by, ...later].some((c) => replaces(c, coverageOf(record)))) continue;
     const saved = await Promise.all(record.snapshots.map(async ({ key, createdOn, previous }) => {
       const text = await host.storage.get(key);
-      const now = saving.find((r) => keyOf(r) === key) ?? (text && text !== previous ? JSON.parse(text) as SnapshotReport : null);
+      const copies = [...dropped.filter((r) => keyOf(r) === key), ...(text && text !== previous ? [JSON.parse(text) as SnapshotReport] : [])];
       // An older copy does not stand in for the one that this import was to save.
-      return now !== null && isNewer(createdOn, now.header.createdOn) !== true;
+      return copies.some((r) => isNewer(createdOn, r.header.createdOn) !== true);
     }));
     if (saved.every(Boolean)) finished.push(record);
   }
@@ -133,6 +141,7 @@ export async function finishedWith(host: Store, by: PrintedCoverage, saving: Sna
 }
 
 export type SnapshotReport = PerformanceReport | RorSummary | PositionReport;
+export const isSnapshot = (s: ReportSection): s is SnapshotReport => s.kind === "performance" || s.kind === "ror-summary" || s.kind === "position";
 
 /** What is stored now where these reports go, so that an undo can put it back. */
 export const currentSnapshots = (host: Store, reports: SnapshotReport[]): Promise<BatchRecord["snapshots"]> =>
@@ -154,19 +163,22 @@ export async function unsavedSnapshots(
     // NDEX attaches the same summary page to more than one report.
     if (!first) byKey.set(keyOf(report), report);
     else if (figures(first) !== figures(report)) found.conflicts.push(report);
+    else if (isNewer(report.header.createdOn, first.header.createdOn)) byKey.set(keyOf(report), report);
   }
   for (const [key, report] of byKey) {
     const saved = await json<SnapshotReport | null>(host, key, null);
     if (!saved) found.unsaved.push(report);
-    // NDEX can correct figures afterwards. Those it printed last count.
-    else if (figures(saved) !== figures(report)) found[isNewer(saved.header.createdOn, report.header.createdOn) ? "older" : "unsaved"].push(report);
+    // NDEX can correct figures afterwards. Those it printed last count, and they are not final before the last day.
+    else if (figures(saved) !== figures(report) || lastDayIn(saved) < lastDayIn(report)) found[isNewer(saved.header.createdOn, report.header.createdOn) ? "older" : "unsaved"].push(report);
   }
   return found;
 }
 
 /** Return reports up to one day can start in different months, and a shorter one must not take the place of a longer one. */
 const keyOf = (r: SnapshotReport): string => `report.${r.kind}.${r.header.periodEnd}${r.kind === "performance" ? `.${r.months[0]?.period}` : ""}`;
+/** The last day whose bookings it can show. */
+export const lastDayIn = ({ header }: SnapshotReport): string => enteredUntil({ to: header.periodEnd, createdOn: header.createdOn });
 /** The household name and number are not needed again, so they are not copied. */
 const withoutNames = (r: SnapshotReport) => ({ ...r, page: undefined, header: { ...r.header, householdName: null, householdId: null } });
-/** The print time differs between copies of the same figures. */
-const figures = (r: SnapshotReport): string => JSON.stringify({ ...withoutNames(r), header: { ...withoutNames(r).header, createdOn: null } });
+/** Copies of the same figures can be printed at different times, and start on another page of their file. */
+const figures = (r: SnapshotReport): string => JSON.stringify(withoutNames(r), (key, value) => (key === "page" || key === "createdOn" ? undefined : value));

@@ -1,6 +1,8 @@
 import Decimal from "decimal.js";
-import type { ActivityReport, PositionFigures, PositionReport } from "../ingestion/types";
+import type { ActivityReport, Holding, PositionFigures, PositionReport } from "../ingestion/types";
 import { securityKey, securityLabel, type NormalizationResult, type Venue } from "../normalization/types";
+import { count } from "../words";
+import { costTolerance, rebuiltCost, type CostOf, type Figure, type Trace } from "./book-cost";
 import { asPrinted, householdUnits, replay, type LedgerState } from "./ledger";
 
 export interface Check {
@@ -21,9 +23,11 @@ export interface CheckGroup {
   /** What agreement proves, and what it does not. */
   note: string;
   checks: Check[];
+  /** Compares with a report that an import can do without, so a difference is shown but does not stop one. */
+  isAdvisory?: true;
 }
 
-export const passed = (g: CheckGroup): boolean => g.checks.every((c) => c.ok);
+export const passed = (g: CheckGroup): boolean => g.isAdvisory === true || g.checks.every((c) => c.ok);
 
 function check(id: string, label: string, expected: Decimal, actual: Decimal, tolerance: Decimal.Value = 0): Check {
   const difference = actual.minus(expected);
@@ -135,7 +139,7 @@ export function reconcilePositionReport(report: PositionReport): CheckGroup {
     lines.reduce((t, d) => t.plus(d[field]), new Decimal(0));
   const details = [...report.positions, ...report.cash];
   for (const p of report.positions)
-    checks.push(check(`value:${p.symbol}`, `${p.symbol}: units × price × rate`, new Decimal(p.marketValue),
+    checks.push(check(`value:${p.symbol}:${p.priceCurrency}`, `${p.symbol}: units × price × rate`, new Decimal(p.marketValue),
       new Decimal(p.quantity).times(p.price).times(rateToBase(report, p.priceCurrency)).toDecimalPlaces(2), CENT));
   for (const s of report.subtotals) {
     const lines = details.filter((d) => d.classification === s.classification);
@@ -152,6 +156,39 @@ export function reconcilePositionReport(report: PositionReport): CheckGroup {
     checks,
   };
 }
+
+/** The position report adds up all accounts. NDEX's unrealized gains list each on its own. */
+export function reconcileHoldings(report: ActivityReport, holdings: Holding[], state: LedgerState): CheckGroup {
+  const units = new Map<string, { label: string; expected: Decimal; actual: Decimal }>();
+  const add = (accountId: string, symbol: string, field: "expected" | "actual", quantity: Decimal.Value) => {
+    const key = `${accountId}:${symbol}`;
+    const row = units.get(key) ?? { label: heldIn(report, accountId, symbol), expected: new Decimal(0), actual: new Decimal(0) };
+    units.set(key, { ...row, [field]: row[field].plus(quantity) });
+  };
+  for (const h of holdings) add(h.accountId, h.symbol, "expected", h.quantity);
+  for (const [accountId, held] of state.units) for (const [key, quantity] of held) if (!quantity.isZero()) add(accountId, symbolOf(key), "actual", quantity);
+  return {
+    id: "holdings", title: "Units held by each account", isAdvisory: true,
+    note: "Units rebuilt from transactions against NDEX's unrealized gains, which list every account on its own. A difference does not stop the import.",
+    checks: [...units].map(([id, { label, expected, actual }]) => check(id, label, expected, actual)),
+  };
+}
+
+/** Every cost that NDEX prints for units sold or still held, against the same from the costs in Wealthfolio. */
+export function reconcileBookCost(report: ActivityReport, figures: Figure[], costOf: CostOf): CheckGroup {
+  return {
+    id: "book-cost", title: "Book cost", isAdvisory: true,
+    note: "What the units that were sold or are still held had cost, against NDEX's gains reports. A cost that was worked out from one of these figures always matches it. NDEX leaves out reinvested distributions, which Wealthfolio adds to the cost. A difference does not stop the import.",
+    checks: figures.flatMap((f, i) => {
+      const cost = rebuiltCost(f, costOf);
+      return cost ? [check(
+        `${f.accountId}:${f.symbol}:${f.sold}:${i}`, `${heldIn(report, f.accountId, f.symbol)}, ${f.sold ? `sold ${f.sold}` : "still held"}`,
+        f.bookValue, cost.toDecimalPlaces(2), costTolerance(f.units))] : [];
+    }),
+  };
+}
+const heldIn = (report: ActivityReport, accountId: string, symbol: string): string =>
+  `${symbol} in ${report.accounts.find((a) => a.accountId === accountId)?.label ?? "another account"} (${accountId})`;
 
 /** What is already in Wealthfolio must match where this report starts. */
 export function reconcileContinuity(report: ActivityReport, stored: LedgerState | undefined): CheckGroup {
@@ -185,8 +222,10 @@ export function reconcile(input: {
   positions?: PositionReport;
   /** Activities already imported, replayed up to the report's opening date. */
   stored?: LedgerState;
+  /** What NDEX's gains reports say. Those of another day than the activity report's last one are only named. */
+  gains?: { trace: Trace; costOf: CostOf; holdings: Holding[] | null; holdingsDate: string | null; salesDate: string | null };
 }): Reconciliation {
-  const { activity, normalized, positions } = input;
+  const { activity, normalized, positions, gains } = input;
   const skipped: string[] = [];
   const state = replay(normalized.activities.map(asPrinted), {
     cash: new Map(activity.accounts.map((a) => [a.accountId, new Decimal(a.openingCash)])),
@@ -205,6 +244,16 @@ export function reconcile(input: {
       groups.push(reconcileHouseholdUnits(positions, state), reconcileHouseholdCash(positions, activity, state));
     else skipped.push(
       `Household units and cash: the position report is dated ${positions.header.periodEnd} but the activity report ends ${activity.header.periodEnd}`);
+  }
+  if (gains) {
+    const { periodStart, periodEnd } = activity.header;
+    if (gains.holdings) groups.push(reconcileHoldings(activity, gains.holdings, state));
+    else if (gains.holdingsDate) skipped.push(`Units held by each account: the unrealized gains are dated ${gains.holdingsDate} but the activity report ends ${periodEnd}`);
+    if (gains.salesDate && gains.salesDate !== periodEnd) skipped.push(`Book cost of sales: the realized gains end ${gains.salesDate} but the activity report ends ${periodEnd}`);
+    const costs = reconcileBookCost(activity, gains.trace.figures, gains.costOf);
+    if (costs.checks.length) groups.push(costs);
+    const alone = gains.trace.unmatched.filter((s) => s.settlementDate >= periodStart! && s.settlementDate <= periodEnd!).length;
+    if (alone) skipped.push(`Book cost of ${count(alone, "sale")} in the realized gains: no single sale in the activity report has the same day, units and amount`);
   }
   return { groups, skipped, ok: groups.every(passed) && normalized.unknown.length === 0 };
 }

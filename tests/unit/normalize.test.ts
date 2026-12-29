@@ -93,6 +93,26 @@ describe("normalize", () => {
     expect(transfers.filter((t) => t.flags.includes("MISSING_COST")).every((t) => t.unitPrice === undefined)).toBe(true);
   });
 
+  it("gives equal transfers of one day the last costs that NDEX printed, one each", async () => {
+    const day = "2030/01/21";
+    const row = (code: string, units: string, amount = "0.00", symbol = "EWL"): Row => [day, day, symbol, "ISHARES MSCI SWISS ETF", code, units, amount];
+    /** From nothing to these costs, one after the other. */
+    const costs = (...totals: number[]) => totals.flatMap((to, i): Row[] => {
+      const from = totals[i - 1] ?? 0;
+      return [row("COST", "-20", `${from}.00`), row("COST", "20", `-${to}.00`), row("COST", "", `${to - from}.00`, "")];
+    });
+    const arrived = async (transfers: number, ...totals: number[]) => {
+      const { activities, corrected } = normalize(await one(...Array.from({ length: transfers }, () => row("TFR-IN", "20")), ...costs(...totals)));
+      return [activities.map((a) => a.unitPrice ?? a.flags.join()), [...corrected]];
+    };
+    expect(await arrived(2, 1000, 1700)).toEqual([["50", "85"], []]);
+    // Nothing tells which of the two it is for, but one of them has it.
+    expect(await arrived(2, 1000)).toEqual([["50", "MISSING_COST"], []]);
+    expect(await arrived(1, 1000, 1700)).toEqual([["85"], []]);
+    // A correction of units that did not arrive that day counts for no transfer, but it changes NDEX's average.
+    expect(await arrived(0, 1000)).toEqual([[], ["EWL"]]);
+  });
+
   it("never guesses an unknown code", async () => {
     const r = normalize(await one(["2030/01/02", "2030/01/02", "", "MYSTERY", "ZZ9", "", "12.00"]));
     expect(r.activities).toEqual([]);
@@ -120,6 +140,29 @@ describe("normalize", () => {
     expect(r.activities.every((a) => a.flags.includes("UNPAIRED_TRANSFER"))).toBe(true);
   });
 
+  it("links equal transfers of one day only when it makes no difference which ones", async () => {
+    const row = (what: string[], code: string, quantity: string, amount: string): Row => ["2030/01/02", "2030/01/02", what[0]!, what[1]!, code, quantity, amount];
+    const [units, money] = [["ZCS", "BMO SHORT CORP BD"], ["", "TRANSFER"]];
+    /** Letters are accounts, one for each equal transfer. Gives those that are linked. */
+    const linked = async (sent: string, arrived: string, what = units, printed: Row[] = []) => {
+      const move = (code: string, sign: string) => (what === units ? row(what, code, `${sign}5`, "0.00") : row(what, code, "", `${sign}5.00`));
+      const { activities } = normalize(await parse([["D", "Cash"], ["E", "Cash"], ["M", "RRSP"], ["N", "TFSA"]].map(([id, label]) => account(`9ZZ1${id}`, `${label}-${id}`, "CAD", [
+        ...[...sent].filter((x) => x === id).map(() => move("TFROUT", "-")), ...[...arrived].filter((x) => x === id).map(() => move("TFR-IN", "")), ...(id === "N" ? printed : [])]))));
+      return activities.filter((a) => a.transferGroup).map((a) => a.accountId.at(-1)).join("");
+    };
+    // Both sent theirs to the same account.
+    expect(await linked("DM", "NN")).toBe("DMNN");
+    // One of the two sent them elsewhere, and what theirs had cost can differ. From one account they all had the same cost.
+    expect([await linked("DM", "N"), await linked("DD", "N")]).toEqual(["", "DN"]);
+    // One of the two came from elsewhere. For money none of this matters.
+    expect([await linked("D", "NN"), await linked("D", "NN", money), await linked("DM", "N", money)]).toEqual(["", "DN", "DN"]);
+    // It is no clearer when they pass through an account that day.
+    expect([await linked("DM", "MN"), await linked("DEM", "MN"), await linked("DM", "MMN")]).toEqual(["DMMN", "", ""]);
+    // A cost that NDEX prints for one of two arrivals can be for either.
+    const printed = [row(units, "COST", "-5", "50.00"), row(units, "COST", "5", "-60.00"), row(["", "COST ADJUSTMENT"], "COST", "", "10.00")];
+    expect([await linked("DM", "NN", units, printed), await linked("D", "N", units, printed)]).toEqual(["", "DN"]);
+  });
+
   it("keeps units that move to a security's listing in the other country inside the household, but as two transfers", async () => {
     const day = "2030/01/20";
     const move = (id: string, sign: string, code: string): Row => [day, day, "TD", "TORONTO DOMINION BANK", code, `${sign}10`, "0.00"];
@@ -131,7 +174,7 @@ describe("normalize", () => {
     };
     const { legs, codes } = await moved(move("9ZZ1F", "", "TFR-IN"));
     expect(legs).toMatchObject([{ flow: "internal", security: { venue: "CA" }, flags: [] }, { flow: "internal", security: { venue: "US" }, flags: ["MISSING_COST"] }]);
-    expect([legs.map((l) => l.transferGroup), codes]).toEqual([[undefined, undefined], ["MISSING_COST"]]);
+    expect([legs.map((l) => l.transferGroup), codes]).toEqual([[undefined, undefined], []]);
     expect((await moved(move("9ZZ1F", "", "TFR-IN"), ...cost)).legs[1]).toMatchObject({ unitPrice: "60", flags: [] });
   });
 

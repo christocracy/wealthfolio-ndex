@@ -90,7 +90,8 @@ export function installDom() {
   Object.assign(win, {
     document: doc, event: undefined, HTMLIFrameElement: class {}, HTMLElement: MiniElement,
     location: { protocol: "http:" }, getSelection: () => null, setTimeout, clearTimeout,
-    scrollY: 0, scrollTo: (_: number, y: number) => { win.scrollY = y; },
+    // New browsers return a promise, which an effect must not hand to React.
+    scrollY: 0, scrollTo: async (_: number, y: number) => { win.scrollY = y; },
   });
   doc.parentNode = win;
   win.window = win; win.self = win; win.top = win;

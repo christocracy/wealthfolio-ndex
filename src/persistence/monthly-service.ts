@@ -4,7 +4,7 @@ import { securityKey, securityLabel } from "../normalization/types";
 import { householdUnits, replay } from "../reconciliation/ledger";
 import { notListed } from "../valuation/position-check";
 import { lastDay, lastWeekday, monthlyStatus, localToday, type MonthlyStatus } from "../workflow/schedule";
-import { listBatches, unfinishedBatches } from "./batches";
+import { lastDayIn, listBatches, unfinishedBatches } from "./batches";
 import { readAccounts, type Progress } from "./import-service";
 import { calculatePerformance, gapWarning, type PerformanceHost, type PerformanceResult } from "./performance-service";
 import { calculateRetirement, householdProblems, readHousehold, type Household, type RetirementHost, type RetirementResult } from "./retirement-service";
@@ -75,8 +75,8 @@ const MAX_KNOWN_GAP = "0.5";
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function readStatus(host: MonthlyHost, today = localToday()): Promise<MonthlyStatus> {
-  const { months, position, coveredTo } = await savedReports(host);
-  return monthlyStatus({ coveredTo, months: months.map((m) => m.period), positionDate: position?.header.periodEnd ?? null }, today);
+  const { months, position, coveredFrom, enteredTo } = await savedReports(host);
+  return monthlyStatus({ coveredFrom, coveredTo: enteredTo, months: months.map((m) => m.period), positionDate: position && lastDayIn(position) }, today);
 }
 
 /** Every update kept, oldest first, without those whose import was undone. */
@@ -193,7 +193,7 @@ export async function runUpdate(host: MonthlyHost, progress: Progress = () => {}
   });
 
   await step("months", "Compare month-ends with NDEX", async () => {
-    const { months, position } = await savedReports(host);
+    const { months, position, coveredTo } = await savedReports(host);
     if (!months.length && !position) return { skipped: true, details: ["Import the monthly return report to compare"] };
     const checked = await checkValuation(host, progress);
     result.valuation = checked;
@@ -209,7 +209,9 @@ export async function runUpdate(host: MonthlyHost, progress: Progress = () => {}
       ...checked.months.filter((m) => m.status === "incomplete").map((m) => `${m.period}: missing ${m.missing.join("; ")}`),
       ...outside.filter((m) => !known.includes(m)).map((m) => `${m.period}: ${m.differencePct}% from NDEX`
         + (endsEarly(m) ? `. The month's last price is from ${m.date}, so that day was compared` : ", more than that day's prices explain")),
-      ...(checked.position && !checked.position.matches ? [`Units or cash do not match the position report of ${checked.position.date}${notListed(checked.position)}`] : []),
+      ...(checked.position && !checked.position.matches ? [`Units or cash do not match the position report of ${checked.position.date}${notListed(checked.position)}. ${checked.position.date === coveredTo
+        ? "Drop it in again together with the activity report to see where they differ"
+        : `NDEX may have entered something since, under an earlier date. Import a position report as of ${coveredTo} to check again`}`] : []),
     ] };
   });
 

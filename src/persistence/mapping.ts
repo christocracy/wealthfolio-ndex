@@ -1,7 +1,7 @@
 import type { ActivityDetails, ActivityImport } from "@wealthfolio/addon-sdk";
 import Decimal from "decimal.js";
 import type { LedgerActivity } from "../reconciliation/ledger";
-import { securityKey, type NormalizedActivity, type SecurityId, type WealthfolioType } from "../normalization/types";
+import { securityKey, type CostSource, type NormalizedActivity, type SecurityId, type WealthfolioType } from "../normalization/types";
 import { canadianExchange } from "../normalization/securities";
 import { ADDON_ID } from "./host";
 
@@ -17,6 +17,7 @@ export interface StoredMetadata {
   security?: string;
   transferGroup?: string;
   flags?: string[];
+  costSource?: CostSource;
   /** The figures as imported, so a later edit can be told apart from them. */
   imported: Figures;
   sources: {
@@ -44,6 +45,7 @@ export function toImportRow(
     ...(a.security ? { security: securityKey(a.security) } : {}),
     ...(a.transferGroup ? { transferGroup: a.transferGroup } : {}),
     ...(a.flags.length ? { flags: a.flags } : {}),
+    ...(a.costSource ? { costSource: a.costSource } : {}),
     imported: { type: a.type, date: a.date, quantity: a.quantity, unitPrice: a.unitPrice, amount: a.amount, tax: a.tax },
     sources: a.sources.map((s) => ({
       id: s.id, page: s.page, row: s.rowOnPage, code: s.code, symbol: s.symbol,
@@ -106,6 +108,10 @@ const stem = (ticker: string): string => ticker.toUpperCase().replace(/[^A-Z0-9]
 /** The ticker you gave it in Wealthfolio instead of NDEX's. Wealthfolio itself never renames one. */
 const otherTicker = (s: StoredActivity): string | null =>
   s.details.assetSymbol && stem(s.details.assetSymbol) !== stem(reported(s)?.symbol ?? s.details.assetSymbol) ? s.details.assetSymbol : null;
+
+/** The exchange of each security in Wealthfolio, where you may have picked another listing. New units have to go to the same one. */
+export const listingsOf = (stored: StoredActivity[]): Map<string, string> => new Map(stored.flatMap((s) =>
+  (s.metadata.security && s.details.exchangeMic && !otherTicker(s) ? [[s.metadata.security, s.details.exchangeMic] as const] : [])));
 
 /** What Wealthfolio actually holds, in the shape the ledger replays. */
 export function storedToLedger(s: StoredActivity): LedgerActivity {

@@ -20,7 +20,7 @@ export function DueView({ status }: { status: MonthlyStatus }) {
     <Section
       title={status.due ? `${month} is ready to import` : "You are up to date"}
       text={status.due
-        ? "Export these from NDEX as PDF, then drop them all in the box above together."
+        ? "Export these from NDEX, in one PDF or several, then drop them in the box above together."
         : `The next reports are for ${month}. Export them from ${status.availableFrom}.`}
     >
       <ul className="divide-y rounded-lg border">
@@ -28,12 +28,21 @@ export function DueView({ status }: { status: MonthlyStatus }) {
           <li key={r.report} className="flex items-center justify-between gap-4 p-4 text-sm">
             <div>
               <p className="font-medium">{REPORTS[r.report]}</p>
-              <p className="text-muted-foreground">{r.report === "activity" ? `${r.from ?? "The day your accounts were opened"} to ${r.to}` : r.report === "position" ? `As of ${r.to}` : `Through ${month}`}</p>
+              <p className="text-muted-foreground">{r.report === "activity" ? `${r.from ?? "The day your accounts were opened"} to ${r.to}` : r.report === "position" ? `As of ${r.to}` : `${r.from ? monthLabel(r.from.slice(0, 7)) : "The month your accounts were opened"} to ${month}`}</p>
+              {r.report === "activity" && <p className="text-muted-foreground">From the first day every time, because NDEX can still change old trades.</p>}
             </div>
             {status.due && <Badge variant={r.have ? "success" : "secondary"}>{r.have ? "Imported" : "Needed"}</Badge>}
           </li>
         ))}
       </ul>
+      {status.due && (
+        <p className="text-muted-foreground text-sm">
+          Best added every month, although an import works without them: the Realized Gain and Loss Report for the same days as the
+          activity report, and the Unrealized Gain and Loss Report as of {status.reports[0]!.to}. They fill in book costs that the activity
+          report does not show, and correct them when NDEX does. Drop them in together with the activity report, even if that one is already
+          imported.
+        </p>
+      )}
     </Section>
   );
 }

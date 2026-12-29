@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { parseDocument } from "../../src/ingestion/parse-document";
 import { INCOMPLETE } from "../../src/persistence/batches";
 import { commitImport, planImport, undoImport } from "../../src/persistence/import-service";
+import { readStatus } from "../../src/persistence/monthly-service";
 import type { PerformanceReport } from "../../src/ingestion/types";
 import { checkValuation, readHoldings, savedReports } from "../../src/persistence/valuation-service";
 import { leaveUnfinished } from "../support/cut-off";
@@ -142,6 +143,40 @@ describe("comparing month-ends with NDEX", () => {
     for (const s of running.sections) s.header.periodEnd = "2030-02-14";
     await save(transactions!, running);
     expect((await checkValuation(host)).months.map((m) => m.date.slice(0, 7))).toEqual(["2030-01"]);
+  });
+
+  it("does not count a month whose reports NDEX printed before its last day, until they come again", async () => {
+    const printed = async (createdOn: string) => {
+      const documents = await all();
+      for (const { header } of documents.flatMap((d) => d.sections)) header.createdOn = createdOn;
+      return documents.map((d) => ({ ...d, sha256: `${d.sha256} ${createdOn}` }));
+    };
+    const [early, final] = [await printed("2030-02-12T09:00:00"), await printed("2030-03-01T09:00:00")];
+    await save(...early);
+    expect(await readStatus(host, "2030-03-04")).toMatchObject({ month: "2030-02", due: true, reports: [{ have: false }, { have: false }, { have: false }] });
+    expect((await savedReports(host)).months).toEqual([]);
+    // Not a figure has changed since.
+    expect(await planImport(host, final)).toMatchObject({ toCreate: [], toReplace: [], coversMore: true, snapshots: [{ kind: "position" }, { kind: "performance" }], blockers: [] });
+    await save(...final);
+    expect(await readStatus(host, "2030-03-04")).toMatchObject({ month: "2030-03", due: false });
+    for (const documents of [early, final]) expect(await planImport(host, documents)).toMatchObject({ coversMore: false, snapshots: [] });
+    // Both can come at once, in any order.
+    for (const documents of [[...early.slice(1), ...final], [...final, ...early.slice(1)]]) {
+      host = new FakeHost();
+      await save(...documents);
+      expect(await readStatus(host, "2030-03-04")).toMatchObject({ month: "2030-03", due: false });
+    }
+  });
+
+  it.each(["2030-02-12T09:00:00", "2030-02-28T09:00:00"])("does not count a position report for a later day that NDEX printed early, at %s", async (early) => {
+    const at = async (day: string, createdOn: string) => {
+      const report = await parseDocument("h.pdf", await positionPdf(day, "1.4000", positions()));
+      report.sections[0]!.header.createdOn = createdOn;
+      return report;
+    };
+    await save((await all())[0]!, await at("February 28, 2030", "2030-03-01T09:00:00"));
+    await save(await at("April 30, 2030", early));
+    expect((await savedReports(host)).position!.header.periodEnd).toBe("2030-02-28");
   });
 
   it("takes a month from the report that NDEX printed last, in whatever order they were imported", async () => {

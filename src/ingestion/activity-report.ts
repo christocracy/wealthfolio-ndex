@@ -48,6 +48,7 @@ export function parseActivityReport(
     const frame = readFrame(toLines(page), ACTIVITY_TITLE, p);
     header ??= frame.header;
     if (frame.footer) declaredPageCount ??= frame.footer.of;
+    if (!frame.body.length) continue; // NDEX appends empty pages to its return summary, so perhaps here too.
 
     const cols = readColumns(frame.body, p);
     const pending: PendingRow[] = [];
@@ -113,7 +114,7 @@ export function parseActivityReport(
   if (declaredPageCount !== null && declaredPageCount !== pages.length)
     diagnostics.push({
       severity: "error", code: "PAGE_COUNT_MISMATCH",
-      message: `The report says it has ${declaredPageCount} pages but ${pages.length} were read`,
+      message: `The report says it has ${declaredPageCount} pages, not ${pages.length}`,
     });
   return {
     report: { kind: "activity", header, accounts, pageCount: pages.length, declaredPageCount },
@@ -147,7 +148,12 @@ function parseRow(line: TextLine, cols: Columns, page: number): PendingRow {
     const text = item.text.trim();
     if (amount === null && isNumber(text) && near(right(item), cols.amountRight, 2)) amount = parseNumber(text, page);
     else if (quantity === null && isNumber(text) && near(right(item), cols.quantityRight, 2)) quantity = parseNumber(text, page);
-    else if (symbol === null && near(item.x, cols.symbol, 2)) symbol = text;
+    else if (symbol === null && near(item.x, cols.symbol, 2)) {
+      // A bond's CUSIP can be so wide that it runs into the description, and the two come as one text.
+      const [first, ...more] = right(item) > cols.description ? text.split(" ") : [text];
+      symbol = first!;
+      if (more.length) parts.push({ y: line.y, text: more.join(" ") });
+    }
     else if (code === null && near(item.x, cols.code, 4)) code = text;
     else if (item.x >= cols.description - 2 && item.x < cols.code - 4) parts.push({ y: line.y, text });
     else throw new ReportFormatError(`"${text}" does not line up with any column`, page);

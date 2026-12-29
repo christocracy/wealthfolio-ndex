@@ -1,6 +1,8 @@
 import Decimal from "decimal.js";
 import type { ReportSection } from "../ingestion/types";
 
+export { count } from "../words";
+
 /** Groups thousands without converting to a float. */
 export function figure(value: string): string {
   const [whole, fraction] = value.replace("-", "").split(".");
@@ -16,13 +18,13 @@ export const signed = (text: string): string => (text.startsWith("−") || /^[0.
 
 export const pct = (value: string | null): string => (value === null ? "–" : `${figure(value)}%`);
 
-export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-CA")} ${n === 1 ? one : many}`;
-
 export const REPORT_NAMES: Record<ReportSection["kind"], string> = {
   activity: "Client activity",
   performance: "Monthly performance",
   "ror-summary": "Return summary",
   position: "Positions",
+  "realized-gains": "Realized gains",
+  "unrealized-gains": "Unrealized gains",
 };
 
 export function period(section: ReportSection): string {

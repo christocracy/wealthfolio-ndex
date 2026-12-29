@@ -169,13 +169,57 @@ export interface PositionReport {
   total: PositionFigures;
 }
 
-export type ReportSection = ActivityReport | PerformanceReport | RorSummary | PositionReport;
+/** One sale in NDEX's realized gains, which name the security but print no ticker. */
+export interface RealizedSale {
+  accountId: string;
+  settlementDate: string;
+  description: string;
+  /** As printed, so negative. */
+  quantity: string;
+  /** What the units sold had cost. */
+  bookValue: string;
+  /** What the sale brought in after its commission, less that cost. */
+  gain: string;
+  /** Of these two amounts. */
+  currency: string;
+  page: number;
+}
+
+export interface RealizedGainsReport {
+  kind: "realized-gains";
+  header: ReportHeader;
+  sales: RealizedSale[];
+}
+
+/** One security in one account. The position report shows only what all accounts hold together. */
+export interface Holding {
+  accountId: string;
+  symbol: string;
+  description: string;
+  quantity: string;
+  bookValue: string;
+  marketValue: string;
+  /** Of these two amounts. */
+  currency: string;
+  page: number;
+}
+
+export interface UnrealizedGainsReport {
+  kind: "unrealized-gains";
+  header: ReportHeader;
+  holdings: Holding[];
+}
+
+export type GainsReport = RealizedGainsReport | UnrealizedGainsReport;
+export type ReportSection = ActivityReport | PerformanceReport | RorSummary | PositionReport | GainsReport;
 
 export interface ParsedDocument {
   fileName: string;
   sha256: string;
   pageCount: number;
   sections: ReportSection[];
+  /** NDEX reports in the same file that nothing was taken from, by the title NDEX prints. */
+  unused: { title: string; firstPage: number; lastPage: number }[];
   diagnostics: Diagnostic[];
 }
 

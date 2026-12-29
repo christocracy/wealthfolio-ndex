@@ -25,6 +25,10 @@ export type KnownVenues = Record<string, Venue>;
 /** Venue is decided per ticker and ledger currency, the narrowest split the data supports. */
 export const venueKey = (symbol: string, ledgerCurrency: string): string => `${symbol}|${ledgerCurrency}`;
 
+/** A security keeps the listing of its stored activities. Undoing the imports would take out much more than those. */
+export const importAgain = (symbols: string): string =>
+  `Delete all activities of ${symbols} in Wealthfolio, then import one activity report that covers them, together with the position report`;
+
 const US_CODES = new Set(["DIVFI", "DIVWT"]);
 const CONVERTED = /CONV(ERT)? TO CAD/;
 
@@ -69,7 +73,7 @@ export function resolveVenues(
     if (found && before && found !== before)
       diagnostics.push({
         severity: "error", code: "SECURITY_CONFLICT",
-        message: `${symbol} was imported before as a ${before} listing but now looks like a ${found} one. Undo that import, then import one report that covers both periods`,
+        message: `${symbol} was imported before as a ${before} listing but now looks like a ${found} one. ${importAgain(symbol!)}`,
       });
     if (before) continue;
     // US-dollar accounts hold no Canadian listing, so one in the position report is held here. A US one is, if units are left here.

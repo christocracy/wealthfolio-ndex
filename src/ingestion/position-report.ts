@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import {
   headerItem, isNumber, isPercent, lineText, near, parseNumber, parsePercent, right, toLines,
 } from "./layout";
@@ -33,9 +34,10 @@ export function parsePositionReport(
     const baseCurrency = header.currency;
     if (!baseCurrency) throw new ReportFormatError("The report does not state its currency", p);
 
-    const isData = (t: string) => /^\d+\.\d% /.test(t) || t.startsWith("Totals ");
+    // Cash that is owed has a weight below zero.
+    const isData = (t: string) => /^-?\d+\.\d% /.test(t) || t.startsWith("Totals ");
     const first = frame.body.findIndex((l) => isData(lineText(l)));
-    if (first < 0) throw new ReportFormatError("The page contains no positions", p);
+    if (first < 0) continue; // The total shows whether a line is missing.
     const headings = frame.body.slice(0, first);
     for (const line of headings) {
       const fx = /Exchange rate: 1\.00 ([A-Z]{3}) = ([\d.]+) ([A-Z]{3})/.exec(lineText(line));
@@ -83,7 +85,7 @@ export function parsePositionReport(
         yieldPct: yieldText === null ? null : parsePercent(yieldText, p),
         income: income === null ? null : parseNumber(income, p),
       };
-      const symbol = isTotal ? null : take((i) => near(i.x, cols.symbol, 3) && !isNumber(i.text));
+      const symbol = isTotal ? null : take((i) => near(i.x, cols.symbol, 3));
 
       if (isTotal) total = figures;
       else if (symbol !== null) {
@@ -116,5 +118,13 @@ export function parsePositionReport(
     }
   }
   if (!header || !total) throw new ReportFormatError("The report has no total line");
+  // NDEX rounds each line before it adds them up.
+  const lines = [...report.positions, ...report.cash];
+  const sum = lines.reduce((s, l) => s.plus(l.marketValue), new Decimal(0));
+  if (sum.minus(total.marketValue).abs().gt(new Decimal("0.01").times(lines.length)))
+    diagnostics.push({
+      severity: "error", code: "TOTAL_MISMATCH",
+      message: `The lines of the position report add up to ${sum.toFixed(2)}, but its total is ${total.marketValue}. A page may be missing, or in the file twice`,
+    });
   return { report: { ...report, header, total }, diagnostics };
 }

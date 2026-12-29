@@ -5,7 +5,7 @@ import { figure, NUMBER } from "./format";
 function status(group: CheckGroup) {
   const failed = group.checks.filter((c) => !c.ok).length;
   const rounded = group.checks.filter((c) => c.ok && !c.exact).length;
-  if (failed) return <Badge variant="destructive">{failed} of {group.checks.length} do not match</Badge>;
+  if (failed) return <Badge variant={group.isAdvisory ? "warning" : "destructive"}>{failed} of {group.checks.length} {failed === 1 ? "does" : "do"} not match</Badge>;
   if (rounded)
     return <Badge variant="secondary">{group.checks.length - rounded} exact, {rounded} within rounding</Badge>;
   return <Badge variant="success">{group.checks.length} of {group.checks.length} exact</Badge>;

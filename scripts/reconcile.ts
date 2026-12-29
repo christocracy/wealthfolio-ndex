@@ -8,6 +8,7 @@ import { basename, join } from "node:path";
 import { parseDocument } from "../src/ingestion/parse-document";
 import type { ParsedDocument } from "../src/ingestion/types";
 import { planImport } from "../src/persistence/import-service";
+import { count } from "../src/words";
 import { FakeHost } from "../tests/support/fake-host";
 
 const args = process.argv.slice(2).filter((a) => a !== "--");
@@ -25,7 +26,7 @@ for (const f of files) documents.push(await parseDocument(basename(f), new Uint8
 const plan = await planImport(new FakeHost(), documents);
 
 for (const [i, d] of documents.entries())
-  console.log(`Report ${i + 1}: ${d.sections.map((s) => s.kind).join(", ")} (${d.pageCount} pages)`);
+  console.log(`File ${i + 1} (${count(d.pageCount, "page")}): ${[...d.sections.map((s) => s.kind), ...d.unused.map((u) => `${u.title} (not used)`)].join(", ")}`);
 if (plan.normalized) {
   const rows = plan.activity!.report.accounts.reduce((n, a) => n + a.rows.length, 0);
   console.log(`${rows} rows, ${plan.normalized.activities.length} activities, ${plan.normalized.unknown.length} unknown`);
@@ -33,7 +34,8 @@ if (plan.normalized) {
 for (const g of plan.reconciliation?.groups ?? []) {
   const exact = g.checks.filter((c) => c.exact).length;
   const failed = g.checks.filter((c) => !c.ok);
-  console.log(`${failed.length ? "FAIL" : "ok  "}  ${g.title}: ${exact} exact, ${g.checks.length - exact - failed.length} within rounding, ${failed.length} different`);
+  // A difference in one that NDEX's optional reports give does not stop an import.
+  console.log(`${!failed.length ? "ok  " : g.isAdvisory ? "note" : "FAIL"}  ${g.title}: ${exact} exact, ${g.checks.length - exact - failed.length} within rounding, ${failed.length} different`);
   if (details) for (const c of failed) console.log(`        ${c.label}: NDEX ${c.expected}, rebuilt ${c.actual}`);
 }
 for (const s of plan.reconciliation?.skipped ?? []) console.log(`skip  ${s}`);

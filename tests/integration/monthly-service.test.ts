@@ -217,7 +217,16 @@ describe("the monthly update", () => {
     host.priceTable.set("XIN|CAD", host.priceTable.get("ZCS|CAD")!);
     expect((await run()).steps[1]).toMatchObject({ status: "done", details: [] });
     host.rows = host.rows.filter((r) => !(r.assetSymbol === "XIN" && r.activityType === "TRANSFER_OUT"));
-    expect((await run()).steps[1]).toMatchObject({ status: "attention", details: ["Units or cash do not match the position report of 2030-02-28. It does not list XIN (Canada)"] });
+    expect((await run()).steps[1]).toMatchObject({ status: "attention", details: ["Units or cash do not match the position report of 2030-02-28. It does not list XIN (Canada). Drop it in again together with the activity report to see where they differ"] });
+  });
+
+  it("asks for a new position report once NDEX entered something under an earlier date", async () => {
+    host = emptyHost();
+    await importReports(host, await activityPdf(activity()), await positionPdf("February 28, 2030", "1.4000", positions()));
+    const [first, ...others] = accounts();
+    const late: Row = ["2030/02/27", "2030/02/27", "", "EFT", "ETIN", "", "500.00"];
+    await importReports(host, await activityPdf(activity({ end: "March 1, 2030", closingDate: "2030/03/01", accounts: [account("9ZZ1D", "Cash-D", "CAD", [...first!.rows, late]), ...others] })));
+    expect((await run()).steps[1]).toMatchObject({ status: "attention", details: ["Units or cash do not match the position report of 2030-02-28. NDEX may have entered something since, under an earlier date. Import a position report as of 2030-03-01 to check again"] });
   });
 
   it("flags a month that differs from NDEX once, unless the gap is large", async () => {

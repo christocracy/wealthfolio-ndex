@@ -19,9 +19,9 @@ import { calculateRetirement, readHousehold, savePlan } from "../../src/persiste
 import { checkValuation } from "../../src/persistence/valuation-service";
 import { replay } from "../../src/reconciliation/ledger";
 import { HttpHost } from "../support/http-host";
-import { activityPdf, type Row } from "../support/ndex-pdf";
+import { activityPdf, realizedPdf, unrealizedPdf, type Row } from "../support/ndex-pdf";
 import { full } from "../support/plan";
-import { account, activity } from "../support/scenario";
+import { account, activity, holdings, inYear, sales } from "../support/scenario";
 
 const url = process.env.NDEX_LIVE_URL;
 const dir = process.env.NDEX_LIVE_REPORTS;
@@ -165,6 +165,37 @@ describe.skipIf(!url)("a real Wealthfolio server", { timeout: 60_000 }, () => {
 
   it("undoes the import completely", async () => {
     await undoImport(host, (await listBatches(host))[0]!.id);
+    expect(await host.activities.getAll()).toEqual([]);
+  });
+
+  // The gains reports of an invented household come after its first import. Wealthfolio still has the old transfers when it checks the new ones.
+  it("replaces transfers that had no book cost, uses the cost, and puts them back", async () => {
+    const read = async (pdf: Promise<Uint8Array>) => parseDocument("a.pdf", await pdf);
+    const first = await read(activityPdf(inYear(2025, activity())));
+    const all = [first, await read(realizedPdf(inYear(2025, sales()), "From January 1, 2025 to February 28, 2025")), await read(unrealizedPdf(holdings(), "February 28, 2025"))];
+    const save = async (...documents: ParsedDocument[]) => commitImport(host, await planImport(host, documents));
+    /** What Wealthfolio itself calculates for the units that arrived. It does so in the background. */
+    const accounts = async () => (await host.accounts.getAll()).filter((a) => ["9ZZ1D", "9ZZ1F"].includes(a.accountNumber ?? ""));
+    const costs = async () => (await Promise.all((await accounts()).map((a) => host.holdings(a.id)))).flat()
+      .filter((h) => ["CLF", "EWL"].includes(h.symbol?.replace(/\.TO$/, "") ?? "")).map((h) => `${h.symbol!.replace(/\.TO$/, "")} ${h.currency} ${new Decimal(h.quantity)}: ${new Decimal(h.cost ?? 0).toFixed(2)}`).sort();
+    const essence = async () => (await Promise.all((await host.activities.getAll()).map(async (a) => {
+      const pair = a.activityType.startsWith("TRANSFER") && await host.activities.getTransferPair(a.id);
+      return [a.accountId, a.date, a.activityType, a.assetSymbol, a.quantity, a.unitPrice, a.amount, a.comment, pair && `${pair.transferOut.accountId} to ${pair.transferIn.accountId}`].join("|");
+    }))).sort();
+
+    expect((await save(first)).batch).toMatchObject({ problems: [], replaced: 0 });
+    await expect.poll(costs, { timeout: 40_000, interval: 1_000 }).toEqual(["CLF CAD 60: 0.00", "CLF USD 10: 0.00", "EWL USD 20: 1000.00"]);
+    const before = await essence();
+
+    const { batch, verified } = await save(...all);
+    expect([verified, batch]).toMatchObject([true, { problems: [], imported: 2, replaced: 2 }]);
+    await expect.poll(costs, { timeout: 40_000, interval: 1_000 }).toEqual(["CLF CAD 60: 1000.00", "CLF USD 10: 714.29", "EWL USD 20: 1000.00"]);
+    expect((await essence()).filter((a) => !before.includes(a))).toHaveLength(2);
+    expect(await planImport(host, all)).toMatchObject({ toCreate: [], toReplace: [], blockers: [] });
+
+    await undoImport(host, batch.id);
+    expect(await essence()).toEqual(before);
+    await undoImport(host, (await listBatches(host)).filter((b) => b.status === "complete").at(-1)!.id);
     expect(await host.activities.getAll()).toEqual([]);
   });
 

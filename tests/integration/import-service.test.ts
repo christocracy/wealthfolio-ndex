@@ -15,6 +15,9 @@ const reports = async (specs: AccountSpec[] = accounts(), over = {}) => [
 const withPositions = async () => [
   ...(await reports()), await parseDocument("h.pdf", await positionPdf("February 28, 2030", "1.4000", positions())),
 ];
+/** NDEX's returns, with the summary page that it attaches to other reports too. */
+const performance = async (ytd: string) => parseDocument("p.pdf", await performancePdf(
+  [["January 2030", "0", "100", "0", "100", "101", "1", "1.00%", "2.00%"]], { ytd, begin: "0", end: "101" }));
 let tick = 0;
 const later = () => new Date(Date.UTC(2030, 2, 1, 0, 0, tick++));
 
@@ -108,7 +111,7 @@ describe("import", () => {
     ])], { start, end, openingDate: opening, closingDate: closing });
     await commitImport(host, await planImport(host, await month("01", "January 1, 2030", "January 31, 2030", "2029/12/31", "2030/01/31")), undefined, later());
     const march = await month("03", "March 1, 2030", "March 31, 2030", "2030/02/28", "2030/03/31");
-    expect((await planImport(host, march)).blockers).toEqual(["This report starts on 2030-03-01, but the last one before it ends on 2030-01-31. Import the days in between first"]);
+    expect((await planImport(host, march)).blockers).toEqual(["This report starts on 2030-03-01, but the last one before it ends on 2030-01-31. Export it again from 2030-01-01"]);
     await commitImport(host, await planImport(host, await month("02", "February 1, 2030", "February 28, 2030", "2030/01/31", "2030/02/28")), undefined, later());
     expect((await commitImport(host, await planImport(host, march), undefined, later())).verified).toBe(true);
     // The 30th and 31st are a weekend, on which nothing is booked.
@@ -183,7 +186,7 @@ describe("import", () => {
     const specs = accounts();
     specs[4] = account("9ZZ1P", "RESP-P", "CAD", specs[4]!.rows.slice(0, 3));
     expect((await planImport(host, await reports(specs))).blockers)
-      .toEqual([expect.stringMatching(/^NDEX no longer reports some .* earlier: 9ZZ1P 2030-01-07 deposit 2500; 9ZZ1P 2030-02-24 deposit 500\. Undo that import\./)]);
+      .toEqual([expect.stringMatching(/^NDEX no longer reports some .* earlier: 9ZZ1P 2030-01-07 deposit 2500; 9ZZ1P 2030-02-24 deposit 500\. Delete them in Wealthfolio, then drop this report in again$/)]);
   });
 
   it("blocks an account in the wrong currency", async () => {
@@ -242,9 +245,6 @@ describe("behaviour found against a real server", () => {
     expect((await planImport(host, await reports())).diagnostics.map((d) => d.code)).toContain("COST_METHOD");
   });
 
-  const performance = async (ytd: string) => parseDocument("p.pdf", await performancePdf(
-    [["January 2030", "0", "100", "0", "100", "101", "1", "1.00%", "2.00%"]], { ytd, begin: "0", end: "101" }));
-
   it("saves a summary page that comes with two reports once, and not again", async () => {
     const documents = [await performance("1.00%"), await performance("1.00%")];
     expect((await planImport(host, documents)).snapshots.map((s) => s.kind).sort()).toEqual(["performance", "ror-summary"]);
@@ -267,6 +267,21 @@ describe("behaviour found against a real server", () => {
     const document = await performance("1.00%");
     for (const s of document.sections) s.header.currency = "USD";
     expect((await planImport(host, [document])).blockers).toContain("The return report is in USD. Export it from NDEX in CAD");
+    // It gives no rate for Canadian dollars either, so its units and cash are not even compared.
+    const [activities, held] = await withPositions();
+    held!.sections[0]!.header.currency = "USD";
+    expect((await planImport(host, [activities!, held!])).blockers).toEqual(["The position report is in USD. Export it from NDEX in CAD"]);
+  });
+
+  it("says what to do when the position report counts a purchase that the activity report does not show", async () => {
+    const [activities, held] = await withPositions();
+    const without = accounts().map((a) => account(a.id, a.label, a.currency, a.rows.filter((r) => r[2] !== "VCIT")));
+    expect((await planImport(host, [...await reports(without), held!])).blockers).toEqual(["Balances or units do not reconcile with the reports. "
+      + "If NDEX entered a booking after 2030-02-28 under an earlier date, the activity and position reports for that day cannot agree. Then export both again, up to a later day"]);
+    expect((await planImport(host, [activities!, held!])).blockers).toEqual([]);
+    // That is no reason when the activity report does not agree with itself.
+    const [first, ...others] = accounts();
+    expect((await planImport(host, [...await reports([{ ...first!, closing: "1.00" }, ...others]), held!])).blockers).toEqual(["Balances or units do not reconcile with the reports"]);
   });
 
   it("takes nothing from an older copy of saved figures", async () => {
@@ -309,6 +324,30 @@ describe("an import that is cut off", () => {
     expect(internal().every((l) => l.group)).toBe(true);
     expect((await listBatches(host)).map((b) => [b.status, b.imported])).toEqual([["complete", saved], ["complete", 0]]);
     expect((await planImport(host, await withPositions())).unfinished).toBe(0);
+  });
+
+  it("is finished by the same reports in any order, although NDEX attaches the same summary page to two of them", async () => {
+    const [activities, first, second] = [(await reports())[0]!, await performance("1.00%"), await performance("1.00%")];
+    await cutOff([activities, second, first]);
+    expect((await commitImport(host, await planImport(host, [activities, first, second]), undefined, later())).verified).toBe(true);
+    expect(await history()).toEqual(["complete", "complete"]);
+  });
+
+  it("is finished by the same reports one at a time", async () => {
+    const documents = [(await reports())[0]!, await performance("1.00%"), await parseDocument("h.pdf", await positionPdf("February 28, 2030", "1.4000", positions()))];
+    await cutOff(documents);
+    for (const document of documents) await commitImport(host, await planImport(host, [document]), undefined, later());
+    expect(await history()).toEqual(["complete", "complete", "complete", "complete"]);
+  });
+
+  it("is finished by a report that ends later, even if NDEX printed that one first", async () => {
+    const january = accounts().map((a) => account(a.id, a.label, a.currency, a.rows.filter((r) => r[0] < "2030/02/01")));
+    const [shorter, longer] = [await reports(january, { end: "January 31, 2030", closingDate: "2030/01/31" }), await reports()];
+    longer[0]!.sections[0]!.header.createdOn = "2030-03-01T09:00:00";
+    shorter[0]!.sections[0]!.header.createdOn = "2030-03-02T09:00:00";
+    await cutOff(shorter);
+    expect((await commitImport(host, await planImport(host, longer), undefined, later())).verified).toBe(true);
+    expect(await history()).toEqual(["complete", "complete"]);
   });
 
   it("stays open when the next report leaves out one of its accounts, but its transfers are linked", async () => {
@@ -503,7 +542,7 @@ describe("undo", () => {
     host.rows.find((r) => r.activityType === "INTEREST")!.amount = "9";
     const { saveMany } = host.activities;
     host.activities.saveMany = async (changes) => saveMany({ ...changes, deleteIds: changes.deleteIds!.slice(1) });
-    await expect(undoImport(host, batch.id)).rejects.toThrow("1 activities could not be removed");
+    await expect(undoImport(host, batch.id)).rejects.toThrow("1 activity could not be removed");
     expect((await listBatches(host))[0]!.status).toBe("undoing");
     host.activities.saveMany = saveMany;
     host.rows[0]!.comment = "Still here";

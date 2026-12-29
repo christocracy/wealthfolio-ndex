@@ -2,17 +2,18 @@
 import { monthName, monthNumber } from "../retirement/months";
 
 export interface SavedReports {
-  /** Last day covered by an imported activity report, or empty. */
+  /** First day covered by imported activity reports, and the last one up to which they show everything, or empty. */
+  coveredFrom: string;
   coveredTo: string;
   /** Months with a return printed by NDEX. */
   months: string[];
-  /** Date of the newest position report. */
+  /** The last day up to which the newest position report shows everything. */
   positionDate: string | null;
 }
 
 export interface ReportNeeded {
   report: "activity" | "position" | "performance";
-  /** Only an activity report has a first day. Without one yet, it is the day the accounts were opened. */
+  /** The activity and return reports start on the same day every time. Null until one is imported: it is the day the accounts were opened. A position report has none. */
   from: string | null;
   to: string;
   have: boolean;
@@ -54,14 +55,16 @@ export function monthlyStatus(saved: SavedReports, today: string): MonthlyStatus
   const reportsFor = (month: string): ReportNeeded[] => {
     const [enough, to] = [lastWeekday(lastDay(month)), lastDay(month)];
     return [
-      // Starting at a month's first day overlaps the last import, which catches NDEX's later corrections.
-      { report: "activity", from: saved.coveredTo && `${saved.coveredTo.slice(0, 7) < month ? saved.coveredTo.slice(0, 7) : month}-01` || null, to, have: saved.coveredTo >= enough },
+      // NDEX can cancel a trade in a later month, under its old date. A report that starts in between lacks the trade and cannot be imported.
+      { report: "activity", from: saved.coveredFrom || null, to, have: saved.coveredTo >= enough },
       { report: "position", from: null, to, have: (saved.positionDate ?? "") >= enough },
-      { report: "performance", from: null, to, have: saved.months.includes(month) },
+      // Otherwise the return of a month that was skipped would never be asked for.
+      { report: "performance", from: saved.coveredFrom || null, to, have: saved.months.includes(month) },
     ];
   };
   const ended = monthName(monthNumber(today.slice(0, 7)) - 1);
-  const missing = reportsFor(ended).some((r) => !r.have);
+  // Nothing is missing from a month before the accounts were opened.
+  const missing = saved.coveredFrom <= lastDay(ended) && reportsFor(ended).some((r) => !r.have);
   const month = missing ? ended : next(ended);
   return { month, due: missing, availableFrom: `${next(month)}-01`, reports: reportsFor(month) };
 }

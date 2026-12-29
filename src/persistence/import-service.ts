@@ -1,20 +1,22 @@
 import Decimal from "decimal.js";
 import type { Account, ActivityDetails, ActivityImport } from "@wealthfolio/addon-sdk";
-import type { ActivityReport, Diagnostic, ParsedDocument, PositionReport } from "../ingestion/types";
+import type { ActivityReport, Diagnostic, GainsReport, ParsedDocument, PositionReport } from "../ingestion/types";
 import { normalize } from "../normalization/normalize";
-import { venueKey, type KnownVenues } from "../normalization/securities";
+import { importAgain, venueKey, type KnownVenues } from "../normalization/securities";
 import { securityKey, securityLabel, type NormalizationResult, type NormalizedActivity } from "../normalization/types";
+import { costOfUnits, findCosts, tracePrinted, type CostOf } from "../reconciliation/book-cost";
 import { asPrinted, replay, type LedgerActivity, type LedgerState } from "../reconciliation/ledger";
 import { passed, positionVenue, reconcile, reconcileContinuity, type Reconciliation } from "../reconciliation/reconcile";
+import { activityCount, count } from "../words";
 import { weekdayBefore } from "../workflow/schedule";
 import { ensureAccounts, importedAccounts, planAccounts, usesAverageCost, type AccountPlan } from "./accounts";
 import {
-  coverageOf, covers, currentSnapshots, finishedWith, goneAccounts, isNewer, keptRecords, listBatches, readBatch, readReplaced, replaces, saveBatch,
-  saveReplaced, saveSnapshots, unfinishedBatches, unsavedSnapshots,
+  coverageOf, covers, currentSnapshots, enteredUntil, finishedWith, goneAccounts, isNewer, isSnapshot, keptRecords, knowsMore, listBatches, readBatch, readReplaced, replaces,
+  saveBatch, saveReplaced, saveSnapshots, unfinishedBatches, unsavedSnapshots,
   type BatchRecord, type BatchSummary, type Coverage, type PrintedCoverage, type SnapshotReport,
 } from "./batches";
 import type { ImportHost } from "./host";
-import { balanceEdits, edits, importedToLedger, readStored, storedToLedger, toImportRow, typeInWords, type StoredActivity } from "./mapping";
+import { balanceEdits, edits, importedToLedger, listingsOf, readStored, storedToLedger, toImportRow, typeInWords, type StoredActivity, type StoredMetadata } from "./mapping";
 
 /** What an activity report would change. */
 interface ActivityPlan {
@@ -30,6 +32,8 @@ interface ActivityPlan {
   coversMore: boolean;
   /** Imported earlier from rows this report now shows to mean something else. */
   toReplace: StoredActivity[];
+  /** Security key -> its exchange in Wealthfolio. */
+  listings: Map<string, string>;
   reconciliation: Reconciliation | null;
   diagnostics: Diagnostic[];
   /** Reasons the import cannot go ahead. Empty means it can. */
@@ -43,20 +47,24 @@ export interface ImportPlan extends ActivityPlan {
   finishes: number;
 }
 const nothing = (): ActivityPlan => ({
-  activity: null, normalized: null, accounts: [], toCreate: [], alreadyPresent: 0, unfinished: 0, coversMore: false, toReplace: [], reconciliation: null, diagnostics: [], blockers: [],
+  activity: null, normalized: null, accounts: [], toCreate: [], alreadyPresent: 0, unfinished: 0, coversMore: false, toReplace: [], listings: new Map(), reconciliation: null, diagnostics: [], blockers: [],
 });
 
 /** Works out exactly what an import would do. Reads only. */
 export async function planImport(host: ImportHost, documents: ParsedDocument[]): Promise<ImportPlan> {
   const diagnostics = documents.flatMap((d) => d.diagnostics);
   const blockers: string[] = [];
+  const sections = documents.flatMap((d) => d.sections);
   const activities = documents.flatMap((d) =>
     d.sections.flatMap((s) => (s.kind === "activity" ? [{ report: s, sha256: d.sha256 }] : [])));
+  const gains = documents.flatMap((d) =>
+    d.sections.flatMap((s) => (s.kind === "realized-gains" || s.kind === "unrealized-gains" ? [{ report: s, sha256: d.sha256 }] : [])));
   if (activities.length > 1) blockers.push("Import one Client Activity Report at a time");
-  const positions = documents.flatMap((d) => d.sections).find((s) => s.kind === "position") ?? null;
-  const { unsaved: snapshots, older, conflicts } = await unsavedSnapshots(host,
-    documents.flatMap((d) => d.sections).filter((s): s is SnapshotReport => s.kind !== "activity"));
-  const households = new Set(documents.flatMap((d) => d.sections).map((s) => s.header.householdId).filter(Boolean));
+  const lists = sections.filter((s) => s.kind === "position").filter((s) => s.header.currency === "CAD");
+  // Only one from the last day of the activity report can be compared with it.
+  const positions = lists.find((s) => s.header.periodEnd === activities[0]?.report.header.periodEnd) ?? lists[0] ?? null;
+  const { unsaved: snapshots, older, conflicts } = await unsavedSnapshots(host, sections.filter(isSnapshot));
+  const households = new Set(sections.map((s) => s.header.householdId).filter(Boolean));
   for (const c of conflicts)
     diagnostics.push({
       severity: "error", code: "CONFLICTING_REPORTS",
@@ -64,21 +72,27 @@ export async function planImport(host: ImportHost, documents: ParsedDocument[]):
     });
   if (households.size > 1) blockers.push("These reports belong to different households");
   // Everything here is calculated in Canadian dollars, so figures in another currency could never be read back.
-  for (const s of documents.flatMap((d) => d.sections))
-    if (s.kind !== "activity" && s.header.currency !== "CAD")
+  for (const s of sections)
+    if (isSnapshot(s) && s.header.currency !== "CAD")
       blockers.push(`The ${s.kind === "position" ? "position" : "return"} report is in ${s.header.currency ?? "an unknown currency"}. Export it from NDEX in CAD`);
   if (diagnostics.some((d) => d.severity === "error"))
     blockers.push("A report has a problem listed below. Nothing is imported until it is resolved");
 
-  const changes = activities[0] ? await planActivities(host, activities[0], positions) : nothing();
+  const isUnreadable = diagnostics.some((d) => d.code === "UNREADABLE_REPORT");
+  const changes = activities[0] ? await planActivities(host, activities[0], positions, gains, isUnreadable) : nothing();
   for (const { kind, header } of [...older, ...(changes ? [] : [activities[0]!.report])])
     diagnostics.push({
       severity: "info", code: "OLDER_REPORT",
       message: `This ${kind === "activity" ? "activity report" : kind === "position" ? "position report" : "return report"} for ${header.periodEnd} is older than one that you imported. Nothing is taken from it`,
     });
   const plan = changes ?? nothing();
+  if (gains.length && !plan.activity)
+    diagnostics.push({
+      severity: "warning", code: "GAINS_ALONE",
+      message: "Nothing is taken from NDEX's gains reports, because they only add costs to what a Client Activity Report shows. Drop them together with your newest one. All of them have to cover the same days",
+    });
   return {
-    ...plan, documents, snapshots, finishes: (await finishedWith(host, covered(plan), snapshots)).length,
+    ...plan, documents, snapshots, finishes: (await finishedWith(host, covered(plan), sections.filter(isSnapshot))).length,
     diagnostics: [...diagnostics, ...plan.diagnostics], blockers: [...blockers, ...plan.blockers],
   };
 }
@@ -88,9 +102,12 @@ const covered = ({ activity }: ActivityPlan): PrintedCoverage => ({
   accounts: activity?.report.accounts.map((a) => a.accountId) ?? [], from: activity?.report.header.periodStart ?? null, to: activity?.report.header.periodEnd ?? null,
 });
 
+/** What a report would add, or change in what an earlier import saved. */
+interface Change { days: Coverage; rows: { id: string }[]; savedBy?: string | undefined }
+
 /** Compares an activity report with what was imported before. Null when all it says differently was corrected since. */
 async function planActivities(
-  host: ImportHost, activity: NonNullable<ActivityPlan["activity"]>, positions: PositionReport | null,
+  host: ImportHost, activity: NonNullable<ActivityPlan["activity"]>, positions: PositionReport | null, gains: Gains[], isUnreadable: boolean,
 ): Promise<ActivityPlan | null> {
   const { report, sha256 } = activity;
   const plan: ActivityPlan = { ...nothing(), activity };
@@ -98,15 +115,19 @@ async function planActivities(
   const records = await keptRecords(host);
   const isComplete = (r: BatchRecord) => r.summary.status === "complete";
   const [complete, unfinished] = [records.filter(isComplete), records.filter((r) => !isComplete(r))];
-  /** Whether one of these imports holds a report with these days or rows that NDEX printed later. Null when that is unclear. */
-  const isOutdated = (by: BatchRecord[], days: Coverage, rows: { id: string }[] = []): boolean | null => {
-    const newer = by.filter((r) => covers(coverageOf(r), days) || r.memos.some((m) => m.rows.some((x) => rows.some((y) => x.id === y.id))))
-      .flatMap((r) => r.documents.filter((d) => d.kind === "activity" && d.sha256 !== sha256))
-      .map((d) => isNewer(d.createdOn, report.header.createdOn));
+  /** Whether one of these imports holds a newer report with these days or rows. Null when that is unclear. */
+  const isOutdated = (by: BatchRecord[], { days, rows, savedBy }: Change): boolean | null => {
+    const newer = by.filter((r) => covers(coverageOf(r), days) || r.memos.some((m) => m.rows.some((x) => rows.some((y) => x.id === y.id)))).flatMap((r) => {
+      const other = coverageOf(r);
+      if (!other.sha256 || other.sha256 === sha256) return [];
+      const knows = knowsMore(other, wanted);
+      // One that is not finished can still lack what its report shows, so an earlier month that was printed after it may add that.
+      return [isComplete(r) || savedBy === r.summary.id ? knows : knows && isNewer(other.createdOn, wanted.createdOn)];
+    });
     return newer.includes(true) || (newer.includes(null) ? null : false);
   };
   const wanted = covered(plan);
-  if (isOutdated(complete, wanted)) return null;
+  if (isOutdated(complete, { days: wanted, rows: [] })) return null;
 
   const all = await host.accounts.getAll(true);
   const open = all.filter((a) => !a.isArchived);
@@ -119,8 +140,9 @@ async function planActivities(
   const moved = everything.filter((s) => s.details.accountId !== idOf.get(s.metadata.ndexAccount));
   const { from } = wanted;
   const reached = from && records.map(coverageOf).filter((c) => c.from && c.from <= from).map((c) => c.to!).sort().at(-1);
+  const firstDay = [from, ...records.map((r) => coverageOf(r).from)].filter((d) => d !== null).sort()[0];
   if (reached && reached < weekdayBefore(from))
-    blockers.push(`This report starts on ${from}, but the last one before it ends on ${reached}. Import the days in between first`);
+    blockers.push(`This report starts on ${from}, but the last one before it ends on ${reached}. Export it again from ${firstDay}`);
   if (moved.length)
     blockers.push(`Some imported activities were moved to another account in Wealthfolio, so its accounts no longer match NDEX's. Move them back first: ${list(moved.map(nameOf))}`);
   // Every other difference would only follow from these.
@@ -130,24 +152,24 @@ async function planActivities(
   if (otherCost)
     diagnostics.push({
       severity: "warning", code: "COST_METHOD",
-      message: `${otherCost} existing accounts do not use weighted average cost (WAC), the basis for Canadian gains. Change it in the account settings`,
+      message: `Weighted average cost (WAC), the basis for Canadian gains, is not set for ${count(otherCost, "existing account")}. Change it in the account settings`,
     });
   const others = foreign.filter((d) => plan.accounts.some((a) => a.existing?.id === d.accountId)).length;
   if (others)
     diagnostics.push({
       severity: "warning", code: "OTHER_ACTIVITIES",
-      message: `${others} activities in these accounts were not imported by this add-on. They are left alone and not reconciled`,
+      message: `These accounts also have ${activityCount(others)} from elsewhere, which this add-on leaves alone and does not reconcile`,
     });
   const stored = everything.filter((s) => wanted.accounts.includes(s.metadata.ndexAccount));
   const basis = basisOf([
     { ...wanted, rows: report.accounts.flatMap((a) => a.rows).map((r) => ({ traded: r.tradeDate, settled: r.settlementDate })) },
     ...records.map((r) => ({ ...coverageOf(r), rows: everything.filter((s) => s.metadata.batchId === r.summary.id).map(datesOf) })),
   ]);
-  const before = openingState(report, stored.map(asSaved), basis);
-
   const known = venuesOf(everything);
   const normalized = normalize(report, {
     knownVenues: known,
+    // This report can lack the other side's account.
+    paired: new Map(everything.flatMap(({ id, metadata: { transferGroup: out } }) => (out && out !== id ? [[id, out], [out, id]] as const : []))),
     ...(positions?.header.periodEnd === report.header.periodEnd
       ? { listed: positions!.positions.map((p) => ({ symbol: p.symbol, venue: positionVenue(p.symbol, p.priceCurrency) })) } : {}),
     heldBefore: (account, symbol, day, shown) => unitsOf(replay(stored
@@ -157,32 +179,60 @@ async function planActivities(
   plan.normalized = normalized;
   diagnostics.push(...normalized.diagnostics);
   if (normalized.unknown.length)
-    blockers.push(`${normalized.unknown.length} rows could not be classified`);
+    blockers.push(`${count(normalized.unknown.length, "row")} could not be classified`);
   // A listing conflict means units of two securities could be merged.
   if (normalized.diagnostics.some((d) => d.code === "SECURITY_CONFLICT"))
     blockers.push("A ticker could refer to two different securities");
+  const shown = new Set([...[...normalized.activities, ...normalized.memos].flatMap((x) => x.sources), ...normalized.unknown].map((r) => r.id));
+  const isShown = (s: StoredActivity) => s.metadata.sources.some((x) => shown.has(x.id));
+  // NDEX goes by the day it entered a booking, so this report can show one that is dated before its first day.
+  const before = openingState(report, stored.filter((s) => !isShown(s)).map(asSaved), basis);
 
-  const { kept, vanished, toReplace, toCreate } = compare(report, normalized, stored, basis);
+  // Wealthfolio has the cost of a transfer that you linked to another account of yours from there.
+  const linked = new Set((await linkedOutside(host, stored.filter((s) => s.metadata.flags?.includes("MISSING_COST")))).map((s) => s.id));
+  const printed = printedCosts(gains, report.header.periodEnd);
+  const trace = tracePrinted(normalized.activities, printed, before.units);
+  // An import that was cut off can have taken an activity out before it put the new one in.
+  const takenOut = (await cutOff(host)).map((r) => ({ id: r.sourceRecordId!, metadata: r.metadata as unknown as StoredMetadata }));
+  const settled = new Map([...takenOut, ...stored].flatMap(({ id, metadata: { costSource: source, imported } }) => (source ? [[id, { price: imported.unitPrice!, source }] as const] : [])));
+  // The list of what is held shows whether NDEX has entered more since it printed the activity report, and that would change its averages.
+  const costs = printed.isComplete ? findCosts(normalized, trace, settled) : null;
+  for (const a of normalized.activities) {
+    if (!a.flags.includes("MISSING_COST") || linked.has(a.id)) continue;
+    // One that was settled before stays, also when the activity changes because the other side of the transfer turns up.
+    const found = costs?.get(a.id) ?? settled.get(a.id);
+    if (found) Object.assign(a, { unitPrice: found.price, costSource: found.source, flags: a.flags.map((f) => (f === "MISSING_COST" ? "DERIVED_COST" : f)) });
+  }
+
+  /** NDEX can correct a cost, and then the one from the newer report counts. */
+  const isLaterCost = (a: NormalizedActivity, { metadata: m }: StoredActivity): boolean => {
+    const source = a.costSource && gains.find((g) => g.report.kind === a.costSource!.report && g.sha256 === a.costSource!.sha256);
+    const [kind, file] = m.costSource ? [m.costSource.report, m.costSource.sha256] : ["activity", m.documentSha256];
+    // The cost can come from an earlier import than the activity.
+    const before = records.flatMap((r) => r.documents.filter((d) => d.kind === kind && d.sha256 === file).map((d) => ({ ...coverageOf(r), createdOn: d.createdOn })));
+    return before.length > 0 && before.every((c) => knowsMore({ ...wanted, createdOn: (source?.report ?? report).header.createdOn }, c) === true);
+  };
+  const { kept, vanished, toReplace, toCreate } = compare(report, normalized, stored, basis, isShown, isLaterCost);
   /** This report shows an activity because it lies at least partly in its period, so that part is what a newer report has to cover. */
-  const change = (account: string, traded: string, settled: string, rows: { id: string }[]) => ({
-    rows, days: { accounts: [account], from: wanted.from && traded < wanted.from ? wanted.from : traded, to: wanted.to && settled > wanted.to ? wanted.to : settled },
+  const change = (account: string, traded: string, settled: string, rows: { id: string }[], savedBy?: string): Change => ({
+    rows, savedBy, days: { accounts: [account], from: wanted.from && traded < wanted.from ? wanted.from : traded, to: wanted.to && settled > wanted.to ? wanted.to : settled },
   });
   const changes = [
     ...toCreate.map((a) => change(a.accountId, a.date, a.sources[0]!.settlementDate, a.sources)),
-    ...[...toReplace, ...vanished].map(({ metadata: m }) => change(m.ndexAccount, m.imported.date, m.settlementDate, m.sources)),
+    ...[...toReplace, ...vanished].map(({ metadata: m }) => change(m.ndexAccount, m.imported.date, m.settlementDate, m.sources, m.batchId)),
   ];
-  const howMany = (by: BatchRecord[], answer: boolean | null) => changes.filter((c) => isOutdated(by, c.days, c.rows) === answer).length;
-  const [outdated, ahead, unclear] = [howMany(complete, true), howMany(unfinished, true), howMany(records, null)];
+  const those = (by: BatchRecord[], answer: boolean | null) => changes.filter((c) => isOutdated(by, c) === answer);
+  const [outdated, ahead, unclear] = [those(complete, true), those(unfinished, true), those(records, null)];
   // Leaving it out would also leave an import open that this report has to finish.
-  if (outdated && outdated === changes.length && !unfinished.some((r) => r.summary.periodStart && replaces(wanted, coverageOf(r)))) return null;
-  if (outdated)
-    blockers.push(`${outdated} of these activities are missing or different in a newer report that you imported. ${ONE_REPORT}, and import that one instead`);
-  else if (ahead)
-    blockers.push(`${ahead} of these activities are missing or different in a newer report whose import is not finished. Finish it with that report, or undo it, before you import this one`);
-  else if (unclear)
-    blockers.push(`${unclear} of these activities differ from another report, and nothing shows which of the two NDEX printed last. Undo that import. ${ONE_REPORT}, and import that one`);
+  if (outdated.length && outdated.length === changes.length && !unfinished.some((r) => r.summary.periodStart && replaces(wanted, coverageOf(r)))) return null;
+  if (outdated.length)
+    blockers.push(`Some of these activities are missing or different in a newer report that you imported. ${ONE_REPORT}, and import that one instead`);
+  else if (ahead.length)
+    blockers.push(`Some of these activities are missing or different in a newer report whose import is not finished. Finish it with that report, or undo it, before you import this one`);
+  else if (unclear.length)
+    blockers.push(`Some of these activities differ from another report, and nothing shows which of the two NDEX printed last. Undo that import. ${ONE_REPORT}, and import that one`);
   else if (vanished.length)
-    blockers.push(`NDEX no longer reports some activities that were imported earlier: ${list(vanished.map(nameOf))}. Undo that import. ${ONE_REPORT}, and import that one`);
+    blockers.push(`NDEX no longer reports some activities that were imported earlier: ${list(vanished.map(nameOf))}. Delete them in Wealthfolio, then drop this report in again`);
 
   for (const s of kept) {
     const changed = edits(s);
@@ -192,17 +242,40 @@ async function planActivities(
         message: `An activity dated ${s.details.date.slice(0, 10)} was edited in Wealthfolio: ${changed.join(", ")}. Your edit is kept`,
       });
   }
+  const derived = toCreate.filter((a) => a.flags.includes("DERIVED_COST")).length;
+  if (derived)
+    diagnostics.push({
+      severity: "info", code: "DERIVED_COST",
+      message: `The activity report does not show the cost of ${count(derived, "transfer")} of securities. NDEX's gains reports do, so the book cost is worked out from those`,
+    });
+  const costless = [
+    ...toCreate.filter((a) => a.flags.includes("MISSING_COST")).map((a) => inWords(a.accountId, a.date, a.type, a.quantity, a.security!.symbol)),
+    ...stored.filter((s) => s.metadata.flags?.includes("MISSING_COST") && !toReplace.includes(s) && !linked.has(s.id) && new Decimal(s.details.unitPrice ?? 0).isZero()).map(nameOf),
+  ];
+  if (costless.length) {
+    // Reports of other days can leave a cost open that the right ones settle. What NDEX enters after this period only shows in later ones.
+    const isAllThere = isUnreadable || (printed.isComplete && printed.salesFrom! <= firstDay! && from === firstDay);
+    diagnostics.push({
+      severity: "warning", code: "MISSING_COST",
+      message: `There is no book cost for ${count(costless.length, "transfer")} of securities. Wealthfolio counts those units as costing nothing, so gains are overstated. ${
+        isAllThere ? `NDEX's gains reports do not settle it yet, but later ones may. If you know what one unit had cost, enter it after the import, under Cost Basis in Wealthfolio: ${list(costless)}`
+          : `Choose Cancel, then drop all of these reports in again, together with NDEX's Realized and Unrealized Gain and Loss Reports. Those two and the activity report have to cover ${firstDay} to ${wanted.to}`}`,
+    });
+  }
   const contradicted = editedIn(toReplace, edits);
-  if (contradicted.length) blockers.push(`This report changes activities that you edited in Wealthfolio. Take your edit back first: ${list(contradicted)}`);
+  if (contradicted.length) blockers.push(`This report changes activities that you edited in Wealthfolio. Take your edit back, or delete them there, then drop this report in again: ${list(contradicted)}`);
   const outside = await linkedOutside(host, toReplace);
   if (outside.length)
     blockers.push(`This report changes transfers that are linked to other activities, which Wealthfolio would delete: ${list(outside.map(nameOf))}. ${UNLINK}`);
 
   Object.assign(plan, {
-    toCreate, toReplace, alreadyPresent: kept.length, unfinished: stored.filter((s) => unfinished.some((r) => r.summary.id === s.metadata.batchId)).length,
-    coversMore: complete.map(coverageOf).every((c) => !c.from || c.to! < wanted.to!),
+    toCreate, toReplace, listings: listingsOf(everything), alreadyPresent: kept.length, unfinished: stored.filter((s) => unfinished.some((r) => r.summary.id === s.metadata.batchId)).length,
+    coversMore: complete.map(coverageOf).every((c) => !c.from || c.to! < wanted.to! || enteredUntil(c) < enteredUntil(wanted)),
   });
-  plan.reconciliation = reconcile({ activity: report, normalized, positions: positions ?? undefined, stored: before });
+  const saved = new Map(stored.filter((s) => !toReplace.includes(s)).map((s) => [s.id, costOfUnits(s.details.quantity ?? 0, s.details.unitPrice)]));
+  const planned = new Map(toCreate.map((a) => [a.id, costOfUnits(a.quantity ?? 0, a.unitPrice)]));
+  const costOf: CostOf = (id) => (saved.has(id) ? saved : planned).get(id) ?? null;
+  plan.reconciliation = reconcile({ activity: report, normalized, positions: positions ?? undefined, stored: before, gains: { ...printed, trace, costOf } });
   if (!normalized.unknown.length) {
     const result = [...stored.filter((s) => !toReplace.includes(s)).map(asSaved), ...toCreate.map(asPlanned)];
     const wrong = plan.reconciliation.ok && !blockers.length ? differences(report, result) : [];
@@ -212,22 +285,40 @@ async function planActivities(
     if (failed.length || wrong.length)
       blockers.push([
         wrong.length ? `Wealthfolio would not match NDEX after this import: ${list(wrong)}` : "Balances or units do not reconcile with the reports",
-        ...(misplaced.length ? [`An earlier import took ${misplaced.join(", ")} for the listing in the other country. Undo that import, then import one report that covers both periods, together with the position report`] : []),
+        ...(misplaced.length ? [`An earlier import took ${misplaced.join(", ")} for the listing in the other country. ${importAgain(misplaced.join(", "))}`] : []),
         ...(edited.length ? [`You edited activities in Wealthfolio, which can cause this: ${list(edited)}`]
           : misplaced.length ? []
           : failed.includes("continuity") ? ["The opening cash is not what was imported up to then. Export a report that starts earlier"]
           // The report agrees with itself, so what it builds on does not.
-          : hasEarlier && failed.every((id) => id.endsWith("-units")) ? [`Something before this report is missing or was changed. ${ONE_REPORT}, and import that one instead`] : []),
+          : hasEarlier && failed.every((id) => id.endsWith("-units")) ? [`Something before this report is missing or was changed. ${ONE_REPORT}, and import that one instead`]
+          // The activity report agrees with itself, but not with the position report.
+          : failed.length && failed.every((id) => id.startsWith("household-")) ? [`If NDEX entered a booking after ${wanted.to} under an earlier date, the activity and position reports for that day cannot agree. Then export both again, up to a later day`] : []),
       ].join(". "));
   }
   return plan;
 }
 
+interface Gains { report: GainsReport; sha256: string }
+/** What an import's gains reports say on the last day of its activity report. Of two for the same days, the one that NDEX printed last counts. */
+function printedCosts(gains: Gains[], end: string | null) {
+  const newest = [...gains].sort((a, b) => (b.report.header.createdOn ?? "").localeCompare(a.report.header.createdOn ?? ""));
+  const realized = newest.flatMap(({ report, sha256 }) => (report.kind === "realized-gains" ? [{ ...report.header, sales: report.sales.map((x) => ({ ...x, sha256 })) }] : []));
+  const lists = newest.flatMap(({ report, sha256 }) => (report.kind === "unrealized-gains" ? [{ ...report.header, holdings: report.holdings.map((x) => ({ ...x, sha256 })) }] : []));
+  // NDEX averages all it knows when it prints, so a report of other days can count more or less than the activities show.
+  const sold = realized.filter((r) => r.periodEnd === end).sort((a, b) => (a.periodStart ?? "").localeCompare(b.periodStart ?? ""))[0];
+  const held = lists.find((l) => l.periodEnd === end);
+  return {
+    sales: sold?.sales ?? [], holdings: held?.holdings ?? null, salesFrom: sold?.periodStart ?? null, isComplete: Boolean(sold && held),
+    salesDate: (sold ?? realized[0])?.periodEnd ?? null, holdingsDate: (held ?? lists[0])?.periodEnd ?? null,
+  };
+}
+
 const ONE_REPORT = "Export one report from NDEX that covers both periods";
 const list = (items: string[]): string => items.slice(0, 5).join("; ") + (items.length > 5 ? `; and ${items.length - 5} more` : "");
 /** As Wealthfolio shows it, so that it can be found there. */
-const nameOf = ({ details: d, metadata }: StoredActivity): string =>
-  `${metadata.ndexAccount} ${d.date.slice(0, 10)} ${typeInWords(d.activityType)} ${d.assetSymbol && d.quantity ? `${d.quantity} ${d.assetSymbol}` : d.amount ?? ""}`.trim();
+const inWords = (account: string, date: string, type: string, units?: string | null, symbol?: string | null, amount?: string | null): string =>
+  `${account} ${date.slice(0, 10)} ${typeInWords(type)} ${symbol && units ? `${units} ${symbol}` : amount ?? ""}`.trim();
+const nameOf = ({ details: d, metadata }: StoredActivity): string => inWords(metadata.ndexAccount, d.date, d.activityType, d.quantity, d.assetSymbol, d.amount);
 const editedIn = (stored: StoredActivity[], editsOf: typeof edits): string[] =>
   stored.flatMap((s) => { const changed = editsOf(s); return changed.length ? [`${nameOf(s)} (${changed.join(", ")})`] : []; });
 
@@ -257,7 +348,10 @@ type Basis = "traded" | "settled";
 type Dates = Record<Basis, string>;
 const datesOf = ({ metadata: m }: StoredActivity): Dates => ({ traded: m.imported.date, settled: m.settlementDate });
 
-/** NDEX does not say it, but a trade made just before a month-end settles after it, and the report that shows it tells. Null while none does. */
+/**
+ * NDEX goes by the day it entered a booking, which it does not print. That is close to one of the two dates: a
+ * trade made just before a month-end settles after it, so the report that shows it tells which. Null while none does.
+ */
 function basisOf(reports: (Coverage & { rows: Dates[] })[]): Basis | null {
   const some = (tells: (d: Dates, from: string, to: string) => boolean) => reports.some(({ from, to, rows }) => from && to && rows.some((d) => tells(d, from, to)));
   const byTrade = some((d, _, to) => d.traded <= to && d.settled > to);
@@ -299,22 +393,32 @@ function differences(report: ActivityReport, booked: Booked[]): string[] {
 }
 
 /** What of the earlier imports this report repeats, no longer shows or shows differently, and what it adds. */
-function compare(report: ActivityReport, normalized: NormalizationResult, stored: StoredActivity[], basis: Basis | null) {
+function compare(
+  report: ActivityReport, normalized: NormalizationResult, stored: StoredActivity[], basis: Basis | null,
+  isShown: (s: StoredActivity) => boolean, isLaterCost: (a: NormalizedActivity, s: StoredActivity) => boolean,
+) {
   const signature = (rows: { id: string }[]) => rows.map((r) => r.id).sort().join(",");
   const wanted = new Map(normalized.activities.map((a) => [a.id, a]));
+  /** How well a cost is known. NDEX's activity report shows it, its gains reports only imply it. */
+  const certainty = (unitPrice: string | undefined, flags: string[] = []) => (unitPrice === undefined ? 0 : flags.includes("DERIVED_COST") ? 1 : 2);
+  /** An edit of yours always stays. */
+  const hasBetterCost = (a: NormalizedActivity, s: StoredActivity): boolean => {
+    const { imported, flags } = s.metadata;
+    const more = certainty(a.unitPrice, a.flags) - certainty(imported.unitPrice, flags);
+    return edits(s).length === 0 && (more > 0 || (more === 0 && a.type === "TRANSFER_IN" && a.unitPrice !== imported.unitPrice && isLaterCost(a, s)));
+  };
   /** A transfer's other side, or its book cost, can come only in a later report. A shorter one takes neither away. */
-  const isKept = (a: NormalizedActivity | undefined, s: StoredActivity) => a !== undefined && signature(a.sources) === signature(s.metadata.sources)
-    && (a.flow !== "internal" || s.metadata.flow === "internal")
-    && (a.unitPrice === undefined || s.metadata.imported.unitPrice !== undefined || edits(s).length > 0)
+  const isKept = (a: NormalizedActivity | undefined, s: StoredActivity): boolean => {
+    if (!a || signature(a.sources) !== signature(s.metadata.sources)) return false;
+    const [hasOther, hadOther] = [a.flow, s.metadata.flow].map((flow) => flow === "internal");
+    if (hasOther !== hadOther) return hadOther!;
     // The units held before a split decide its ratio, and NDEX can add some of them later.
-    && (a.type !== "SPLIT" || a.amount === s.metadata.imported.amount);
-  const inReport = new Set([
-    ...normalized.activities.flatMap((a) => a.sources), ...normalized.memos.flatMap((m) => m.sources), ...normalized.unknown,
-  ].map((s) => s.id));
+    return a.type === "SPLIT" ? a.amount === s.metadata.imported.amount : !hasBetterCost(a, s);
+  };
   const [kept, toReplace, vanished]: [StoredActivity[], StoredActivity[], StoredActivity[]] = [[], [], []];
   for (const s of stored) {
     if (isKept(wanted.get(s.id), s)) kept.push(s);
-    else if (s.metadata.sources.some((x) => inReport.has(x.id))) toReplace.push(s);
+    else if (isShown(s)) toReplace.push(s);
     else if (isDue(report, s, basis)) vanished.push(s);
   }
   const present = new Set(kept.map((s) => s.id));
@@ -372,9 +476,12 @@ export async function commitImport(
       progress("Preparing accounts");
       const accountIds = await ensureAccounts(host, plan.accounts);
       record.accounts = Object.fromEntries(accountIds);
+      const [replaced, lost] = [plan.toReplace.map(rebuildRow), await cutOff(host)];
       const drafts = plan.toCreate.map((a) => {
-        const comment = notesOn(plan.toReplace, a);
-        return { ...toImportRow(a, accountIds.get(a.accountId)!, summary.id, plan.activity!.sha256), ...(comment ? { comment } : {}) };
+        const row = toImportRow(a, accountIds.get(a.accountId)!, summary.id, plan.activity!.sha256);
+        const comment = notesOn(replaced, a) || notesOn(lost, a);
+        const exchangeMic = row.symbol ? plan.listings.get(securityKey(a.security!)) : undefined;
+        return { ...row, ...(comment ? { comment } : {}), ...(exchangeMic ? { exchangeMic } : {}) };
       });
 
       progress("Looking up exchanges");
@@ -383,9 +490,9 @@ export async function commitImport(
       const checked = rows.length ? await host.activities.checkImport(rows) : [];
       // A replaced activity still exists here, so it may be reported as a duplicate.
       const rejected = checked.filter((r) => r.errors && Object.keys(r.errors).length);
-      if (rejected.length) throw new Error(`Wealthfolio rejected ${rejected.length} activities. ${describe(rejected)}`);
+      if (rejected.length) throw new Error(`Wealthfolio rejected ${activityCount(rejected.length)}. ${describe(rejected)}`);
 
-      await saveReplaced(host, summary.id, plan.toReplace.map(rebuildRow));
+      await saveReplaced(host, summary.id, replaced);
       // From here on an interruption can be undone from this record.
       await saveBatch(host, record);
       writing = true;
@@ -394,7 +501,7 @@ export async function commitImport(
         await removeActivities(host, plan.toReplace.map((s) => s.details.id));
       }
       if (checked.length) {
-        progress(`Importing ${checked.length} activities`);
+        progress(`Importing ${activityCount(checked.length)}`);
         summary.imported = (await host.activities.import(checked)).summary.imported;
       }
 
@@ -410,7 +517,7 @@ export async function commitImport(
       writing = true;
     }
     await saveSnapshots(host, plan.snapshots);
-    const finished = summary.problems.length ? [] : (await finishedWith(host, covered(plan))).filter((r) => r.summary.id !== summary.id);
+    const finished = summary.problems.length ? [] : (await finishedWith(host, covered(plan), plan.documents.flatMap((d) => d.sections).filter(isSnapshot))).filter((r) => r.summary.id !== summary.id);
     if (finished.length) {
       record.finished = finished.map((r) => ({ ...r.summary }));
       await saveBatch(host, record);
@@ -433,9 +540,19 @@ export async function commitImport(
   }
 }
 
-/** What you wrote on the activities that this one replaces. */
-const notesOn = (replaced: StoredActivity[], a: NormalizedActivity): string => replaced
-  .filter((s) => s.metadata.sources.some((x) => a.sources.some((y) => x.id === y.id))).flatMap((s) => s.details.comment ?? []).join("\n");
+/** What you wrote on the activities that this one replaces, or on a trade that NDEX cancelled and booked again as this one. */
+function notesOn(replaced: ActivityImport[], a: NormalizedActivity): string {
+  const about = (r: ActivityImport) => r.metadata as unknown as StoredMetadata;
+  const sameRow = replaced.filter((r) => about(r).sources.some((x) => a.sources.some((y) => x.id === y.id)));
+  const sameTrade = replaced.map((r) => ({ r, was: about(r) })).filter(({ was }) => a.category === "trade" && was.ndexAccount === a.accountId
+    && was.imported.type === a.type && was.imported.date === a.date && was.security === securityKey(a.security!)).map(({ r }) => r);
+  return (sameRow.length ? sameRow : sameTrade).flatMap((r) => r.comment ?? []).join("\n");
+}
+/** What unfinished imports took out. They may have been cut off before they put anything in its place. */
+async function cutOff(host: ImportHost): Promise<ActivityImport[]> {
+  const unfinished = await unfinishedBatches(host);
+  return (await Promise.all((await listBatches(host)).filter((b) => unfinished.has(b.id)).map((b) => readReplaced(host, b)))).flat();
+}
 
 /**
  * Wealthfolio looks up the exchange of every row that has none, online, even
@@ -541,7 +658,7 @@ export async function undoImport(host: ImportHost, batchId: string, progress: Pr
   // From here on part of it can be missing, so it must not look complete if this is cut off.
   Object.assign(record.summary, { status: "undoing", problems: [] });
   await saveBatch(host, record);
-  progress(`Removing ${mine.length} activities`);
+  progress(`Removing ${activityCount(mine.length)}`);
   await removeActivities(host, mine.map((s) => s.details.id));
   if (replaced.length) {
     progress("Restoring replaced activities");
@@ -563,7 +680,7 @@ export async function undoImport(host: ImportHost, batchId: string, progress: Pr
   const restored = new Set(replaced.map((r) => r.sourceRecordId));
   const problems = await linkTransfers(host, left, (s) => restored.has(s.id), progress);
   const remaining = left.filter((s) => s.metadata.batchId === batchId).length;
-  if (remaining) throw new Error(`${remaining} activities could not be removed`);
+  if (remaining) throw new Error(`${activityCount(remaining)} could not be removed`);
   record.summary.status = "undone";
   record.summary.problems = [
     ...(edited ? [`${edited} of the removed activities had been edited in Wealthfolio`] : []),
@@ -577,7 +694,7 @@ export async function undoImport(host: ImportHost, batchId: string, progress: Pr
 async function removeActivities(host: ImportHost, ids: string[]): Promise<void> {
   if (!ids.length) return;
   const result = await host.activities.saveMany({ deleteIds: ids });
-  if (result.errors.length) throw new Error(`${result.errors.length} activities could not be removed`);
+  if (result.errors.length) throw new Error(`${activityCount(result.errors.length)} could not be removed`);
 }
 
 export async function readAccounts(host: Pick<ImportHost, "activities">, accounts: Account[]) {

@@ -12,6 +12,8 @@ export interface NormalizeOptions {
   knownVenues?: KnownVenues;
   /** What a position report for the last day of this report lists. */
   listed?: SecurityId[];
+  /** The other side of each transfer that earlier imports paired, by row. They stay together. */
+  paired?: ReadonlyMap<string, string>;
   /** Units of a security that an account held before a day, without those that this report shows. */
   heldBefore?: (accountId: string, symbol: string, day: string, shown: ReadonlySet<string>) => string;
 }
@@ -76,7 +78,7 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
   }
 
   // Units and cash go out at the old cost and back in at the corrected cost.
-  const correctedCost = new Map<string, Decimal>();
+  const correctedCosts: SourceRow[] = [];
   const costGroups = groupBy(byRule("cost-reset"), (r) => `${r.accountId}|${r.tradeDate}`);
   for (const group of costGroups.values()) {
     const net = group.reduce((s, r) => s.plus(D(r.amount)), new Decimal(0));
@@ -84,8 +86,7 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
     claim(...group);
     if (net.isZero() && units.isZero()) {
       memos.push({ reason: "Book cost correction with no cash or unit effect", sources: group });
-      for (const r of group.filter((g) => g.symbol && D(g.quantity).isPositive()))
-        correctedCost.set(costKey(r), D(r.amount).abs().div(D(r.quantity)));
+      correctedCosts.push(...group.filter((r) => r.symbol && D(r.quantity).isPositive()));
     } else {
       unknown.push(...group);
       diagnostics.push(issue("error", "UNBALANCED_COST_RESET", group[0]!,
@@ -132,14 +133,10 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
     const link = isSame ? { transferGroup: out.id } : {};
     emit("TRANSFER_OUT", [out], category, "internal", { ...legValues(out), ...link });
     const arrived = emit("TRANSFER_IN", [into], category, "internal", { ...legValues(into), ...link });
-    if (!isSame) addCost(arrived, into);
+    if (!isSame) costless.push(arrived);
   };
   /** Wealthfolio takes the book cost of a linked transfer from its other side. Any other needs the one NDEX prints. */
-  const addCost = (arrived: NormalizedActivity, row: SourceRow) => {
-    const cost = correctedCost.get(costKey(row));
-    if (cost) arrived.unitPrice = cost.toDecimalPlaces(PRICE_DECIMALS).toFixed();
-    else arrived.flags.push("MISSING_COST");
-  };
+  const costless: NormalizedActivity[] = [];
 
   // Each conversion names its counter-account and rate.
   const fxRows = byRule("fx");
@@ -182,18 +179,51 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
 
   // A transfer is internal only when both legs are in the household.
   const transfers = byRule("transfer");
-  for (const out of transfers.filter((r) => isOut(r))) {
-    const candidates = transfers.filter((r) =>
-      free(r) && !isOut(r) && r.accountId !== out.accountId && sameDays(r, out) && r.symbol === out.symbol &&
-      ownerOf(r.accountId) === ownerOf(out.accountId) &&
-      (out.symbol ? D(r.quantity).eq(D(out.quantity).neg())
-        : r.currency === out.currency && D(r.amount).eq(D(out.amount).neg())));
-    if (candidates.length === 1) pair(out, candidates[0]!, "account-transfer");
+  const mayPair = (a: SourceRow, b: SourceRow) => (options.paired?.get(a.id) ?? b.id) === b.id;
+  const fits = (out: SourceRow, r: SourceRow) => !isOut(r) && r.accountId !== out.accountId && sameDays(r, out) && r.symbol === out.symbol &&
+    mayPair(out, r) && mayPair(r, out) && ownerOf(r.accountId) === ownerOf(out.accountId) &&
+    (out.symbol ? D(r.quantity).eq(D(out.quantity).neg())
+      : r.currency === out.currency && D(r.amount).eq(D(out.amount).neg()));
+  /** All equal transfers of one day that can belong together, directly or through one another. */
+  const equalTo = (out: SourceRow): SourceRow[] => {
+    const group = new Set([out]);
+    for (const a of group) for (const b of transfers) if (free(b) && (fits(a, b) || fits(b, a))) group.add(b);
+    return [...group];
+  };
+  const areOfOneAccount = (rows: SourceRow[]) => new Set(rows.map((r) => r.accountId)).size === 1;
+  // What passes through an account on one day has two places to go, until its second step is paired.
+  for (let found = true; found;) {
+    found = false;
+    for (const out of transfers.filter((r) => isOut(r) && free(r))) {
+      const arrivals = transfers.filter((r) => free(r) && fits(out, r));
+      if (!areOfOneAccount(arrivals)) continue;
+      if (out.symbol) {
+        // Units take their cost along, and nothing tells which ones came from elsewhere or went there. From one account they all had the same cost.
+        const equal = equalTo(out);
+        const left = equal.filter(isOut);
+        const surplus = left.length - (equal.length - left.length);
+        if (surplus < 0 || (surplus > 0 && !areOfOneAccount(left))) continue;
+        // Nor for which of several arrivals NDEX printed a cost.
+        if (arrivals.length > 1 && correctedCosts.some((r) => costKey(r) === costKey(arrivals[0]!))) continue;
+      }
+      pair(out, arrivals[0]!, "account-transfer");
+      found = true;
+    }
   }
   for (const row of transfers.filter(free)) {
     const type = isOut(row) ? "TRANSFER_OUT" : "TRANSFER_IN";
     const a = emit(type, [row], "external-transfer", "external", legValues(row));
-    if (row.symbol && type === "TRANSFER_IN") addCost(a, row);
+    if (row.symbol && type === "TRANSFER_IN") costless.push(a);
+  }
+  // Equal transfers of one day have a correction each. When NDEX corrects one more than once, the last counts.
+  const corrections = groupBy(correctedCosts, costKey);
+  for (const [key, arrived] of groupBy(costless, (a) => costKey(a.sources[0]!))) {
+    const costs = (corrections.get(key) ?? []).slice(-arrived.length);
+    arrived.forEach((a, i) => {
+      if (costs[i]) a.unitPrice = D(costs[i].amount).div(D(costs[i].quantity)).abs().toDecimalPlaces(PRICE_DECIMALS).toFixed();
+      else a.flags.push("MISSING_COST");
+    });
+    corrections.delete(key);
   }
 
   // ---- Rows that stand alone, in report order. ----
@@ -305,15 +335,9 @@ export function normalize(report: ActivityReport, options: NormalizeOptions = {}
         severity: "info", code: "INFERRED_CODE",
         message: `The meaning of ${code} ("${NDEX_CODES[code]!.label}") is inferred, not confirmed`,
       });
-  const missingCost = activities.filter((a) => a.flags.includes("MISSING_COST")).length;
-  if (missingCost)
-    diagnostics.push({
-      severity: "warning", code: "MISSING_COST",
-      message: `${missingCost} transfers of securities have no book cost in the report. Wealthfolio counts them as costing nothing, so their gains are overstated until you add the cost`,
-    });
 
   activities.sort((a, b) => a.sources[0]!.sequence - b.sources[0]!.sequence);
-  return { activities, memos, unknown, diagnostics };
+  return { activities, memos, unknown, diagnostics, corrected: new Set([...corrections.values()].map(([r]) => r!.symbol!)) };
 }
 
 /** The person or entity part of an NDEX account id: everything but its last character. */

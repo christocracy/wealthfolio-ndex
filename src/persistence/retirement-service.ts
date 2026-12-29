@@ -72,7 +72,9 @@ export async function readHousehold(host: RetirementHost, today = localToday()):
       };
     }),
     others: (await host.alternativeAssets.getAll()).map((a) => ({
-      name: a.name, kind: a.kind.toLowerCase(), value: new Decimal(a.marketValue).abs().toFixed(2), currency: a.currency, date: a.valuationDate.slice(0, 10),
+      name: a.name, kind: a.kind.toLowerCase(), value: new Decimal(a.marketValue).abs().toFixed(2), currency: a.currency,
+      // Wealthfolio works out today's balance of a loan with a payment plan, but dates it from the last balance that was entered.
+      date: a.metadata?.["loan_projection"] ? today : a.valuationDate.slice(0, 10),
     })),
     valuedOn: valuations.map((v) => v.valuationDate.slice(0, 10)).sort()[0] ?? null,
     start: today.slice(0, 7),

@@ -18,7 +18,7 @@ export class FakeHost implements ImportHost, MonthlyHost {
   ownTotals = new Map<string, number>();
   /** Account id -> what Wealthfolio says it is worth today, in the base currency. */
   worth = new Map<string, { total: string; status?: string; base?: string }>();
-  others: Record<string, string>[] = [];
+  others: Record<string, unknown>[] = [];
   requests: string[] = [];
   /** Ticker -> [date, close, dividend], as Yahoo Finance would send them. */
   benchmarkPrices: Map<string, [string, number, number?][]> | Error = new Error("offline");
@@ -76,6 +76,7 @@ export class FakeHost implements ImportHost, MonthlyHost {
           id: `act-${this.next++}`, accountId: r.accountId, activityType: r.activityType, subtype: r.subtype ?? null, status: "POSTED",
           date: `${String(r.date).slice(0, 10)}T00:00:00+00:00`, quantity: s(r.quantity)?.replace("-", "") ?? null, unitPrice: s(r.unitPrice), amount: s(r.amount),
           fee: null, tax: s(r.tax), currency: r.currency!, comment: r.comment ?? null, assetSymbol: r.symbol ?? "", assetId: r.assetId ?? (r.symbol ? `${r.symbol}|${r.quoteCcy}` : ""),
+          exchangeMic: r.exchangeMic ?? null,
           sourceRecordId, metadata: { addons: { [ADDON_ID]: r.metadata } }, isUserModified: false, needsReview: false,
           createdAt: "", updatedAt: "", accountName: "", accountCurrency: "", ...(r.isExternal === undefined ? {} : { external: r.isExternal }),
         } as ActivityDetails);

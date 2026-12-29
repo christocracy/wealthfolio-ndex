@@ -1,4 +1,4 @@
-import type { Diagnostic, RawActivityRow } from "../ingestion/types";
+import type { Diagnostic, GainsReport, RawActivityRow } from "../ingestion/types";
 
 export type WealthfolioType =
   | "BUY" | "SELL" | "SPLIT" | "DEPOSIT" | "WITHDRAWAL" | "TRANSFER_IN" | "TRANSFER_OUT"
@@ -37,8 +37,10 @@ export interface NormalizedActivity {
   security?: SecurityId;
   securityName?: string;
   quantity?: string;
-  /** Derived as cash amount / quantity, so it includes any commission. */
+  /** Derived as cash amount / quantity, so it includes any commission. For a transfer, what its units had cost. */
   unitPrice?: string;
+  /** The figure that this cost was worked out from, when the activity report does not show it. */
+  costSource?: CostSource;
   /** Final cash magnitude; for SPLIT, the ratio. */
   amount?: string;
   tax?: string;
@@ -49,7 +51,10 @@ export interface NormalizedActivity {
   flags: ActivityFlag[];
 }
 
-export type ActivityFlag = "MISSING_COST" | "INFERRED_CODE" | "UNPAIRED_TRANSFER";
+export type ActivityFlag = "MISSING_COST" | "DERIVED_COST" | "INFERRED_CODE" | "UNPAIRED_TRANSFER";
+
+/** Where in which file. */
+export interface CostSource { report: GainsReport["kind"]; sha256: string; page: number }
 
 /** Rows with no economic effect once taken together: kept for audit, not imported. */
 export interface MemoGroup {
@@ -62,5 +67,7 @@ export interface NormalizationResult {
   memos: MemoGroup[];
   /** Codes with no definition. Never guessed, never dropped. */
   unknown: SourceRow[];
+  /** Tickers with a book cost correction that belongs to no transfer from outside. */
+  corrected: ReadonlySet<string>;
   diagnostics: Diagnostic[];
 }

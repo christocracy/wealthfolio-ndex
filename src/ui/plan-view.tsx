@@ -22,6 +22,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 
 export function PlanView({ plan }: { plan: ImportPlan }) {
   const sections = plan.documents.flatMap((d) => d.sections.map((section) => ({ d, section })));
+  const unused = plan.documents.flatMap((d) => d.unused.map((report) => ({ d, report })));
   const monthly = sections.find((s) => s.section.kind === "performance")?.section as PerformanceReport | undefined;
   const summary = sections.find((s) => s.section.kind === "ror-summary")?.section as RorSummary | undefined;
   const activity = sections.find((s) => s.section.kind === "activity")?.section as ActivityReport | undefined;
@@ -45,6 +46,13 @@ export function PlanView({ plan }: { plan: ImportPlan }) {
                 <TableCell className="font-medium">{REPORT_NAMES[section.kind]}</TableCell>
                 <TableCell>{period(section)}</TableCell>
                 <TableCell className="text-muted-foreground">{d.fileName}</TableCell>
+              </TableRow>
+            ))}
+            {unused.map(({ d, report }, i) => (
+              <TableRow key={`unused-${i}`} className="text-muted-foreground">
+                <TableCell>{report.title}</TableCell>
+                <TableCell>Not used</TableCell>
+                <TableCell>{d.fileName}, {report.firstPage === report.lastPage ? `page ${report.firstPage}` : `pages ${report.firstPage} to ${report.lastPage}`}</TableCell>
               </TableRow>
             ))}
           </TableBody>

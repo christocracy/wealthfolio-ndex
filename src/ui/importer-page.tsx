@@ -133,7 +133,7 @@ export function ImporterPage({ host, visit }: { host: ImportHost & MonthlyHost; 
   });
 
   const newSnapshots = plan !== null && plan.snapshots.length > 0;
-  const nothingToDo = plan !== null && !plan.toCreate.length && !plan.toReplace.length && !newSnapshots && !plan.unfinished && !plan.finishes && !plan.coversMore;
+  const nothingToDo = plan !== null && !plan.toCreate.length && !plan.toReplace.length && !newSnapshots && !plan.finishes && !plan.coversMore;
   const lastImport = batches.filter((b) => b.status === "complete").at(-1);
   // Before anything else, a cut-off or failed import has to be finished or undone.
   const settled = batches.every((b) => b.status === "complete" || b.status === "undone");
@@ -158,7 +158,7 @@ export function ImporterPage({ host, visit }: { host: ImportHost & MonthlyHost; 
               <div className="flex items-center gap-3">
                 <Button disabled={busy || plan.blockers.length > 0 || nothingToDo} onClick={() => save(plan)}>
                   {plan.toCreate.length ? `Import ${count(plan.toCreate.length, "activity", "activities")}` : plan.toReplace.length ? "Import the corrections"
-                    : plan.unfinished || plan.finishes ? "Finish the import" : newSnapshots ? "Save reported figures" : plan.coversMore ? "Count these days as imported" : plan.blockers.length ? "Import" : "Nothing new to import"}
+                    : plan.finishes ? "Finish the import" : newSnapshots ? "Save reported figures" : plan.coversMore ? "Count these days as imported" : plan.blockers.length ? "Import" : "Nothing new to import"}
                 </Button>
                 <Button variant="outline" disabled={busy} onClick={() => setPlan(null)}>Cancel</Button>
               </div>

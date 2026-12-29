@@ -1,14 +1,14 @@
 /** The three pages as you use them: switching between them, and what each still shows afterwards. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listUpdates } from "../../src/persistence/monthly-service";
-import { leaveUnfinished } from "../support/cut-off";
+import { dyingHost, leaveUnfinished } from "../support/cut-off";
 import type { FakeHost } from "../support/fake-host";
 import { emptyHost, household, importReports, NOW } from "../support/monthly";
-import { activityPdf, performancePdf, positionPdf } from "../support/ndex-pdf";
+import { activityPdf, onePdf, otherPdf, performancePdf, positionPdf, realizedPdf, unrealizedPdf } from "../support/ndex-pdf";
 import { fire } from "../support/mini-dom";
 import { plainUi, startApp } from "../support/pages";
 import { full } from "../support/plan";
-import { activity, positions } from "../support/scenario";
+import { activity, holdings, positions, sales } from "../support/scenario";
 vi.mock("@wealthfolio/ui", () => plainUi());
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); });
 afterEach(() => { vi.useRealTimers(); });
@@ -223,6 +223,7 @@ describe("the importer page", () => {
     await app.open("ndex-importer");
     await app.until(() => app.text().includes("February 2030 is ready to import"));
     expect(app.text()).toContain("The day your accounts were opened to 2030-02-28");
+    expect(app.text()).toContain("The month your accounts were opened to February 2030");
     expect(app.active("Update prices and results")).toBe(false);
   });
 
@@ -253,6 +254,23 @@ describe("the importer page", () => {
     await app.press("Finish the import");
     await app.until(() => app.text().includes("0 activities imported, and 34 from an unfinished import are now checked"));
     expect([host.accountRows.length, host.rows.length]).toEqual([5, 34]);
+  });
+
+  it("does not offer to finish an import that also needs another report", async () => {
+    const host = emptyHost();
+    const both = [await report(), await performancePdf([["February 2030", "70,000", "0", "0", "0", "71,000", "1,000", "1.43%", "2.00%"]])] as const;
+    await expect(importReports(dyingHost(host, "import", true).host, ...both)).rejects.toThrow("PROFILE_LOCKED");
+    const app = await startApp(host);
+    await app.open("ndex-importer");
+    app.drop(both[0]);
+    await app.press("Count these days as imported");
+    await app.until(() => app.text().includes("An earlier import is still unfinished"));
+    app.drop(both[0]);
+    await app.until(() => app.text().includes("Nothing new to import"));
+    expect(app.active("Nothing new to import")).toBe(false);
+    await app.press("Cancel");
+    app.drop(...both);
+    await app.until(() => app.active("Finish the import"));
   });
 
   it("offers a report without anything new only as long as it covers later days", async () => {
@@ -312,6 +330,21 @@ describe("the importer page", () => {
     vi.setSystemTime(new Date("2030-04-02T15:00:00Z"));
     await app.open("ndex-importer");
     await app.until(() => app.text().includes("March 2030 is ready to import"));
+    // From the first day of the first import, not from the last one that is covered.
+    expect(app.text()).toContain("Client Activity Report2030-01-01 to 2030-03-31From the first day every time");
+    expect(app.text()).toContain("Unrealized Gain and Loss Report as of 2030-03-31");
+  });
+
+  it("takes one PDF with several reports, and names those that it cannot use", async () => {
+    const app = await startApp(emptyHost());
+    await app.open("ndex-importer");
+    app.drop(await onePdf(await otherPdf(), await report(), await realizedPdf(sales()), await unrealizedPdf(holdings())));
+    await app.until(() => app.text().includes("Reports found"));
+    expect(app.text()).toContain("Realized gains2030-01-01 to 2030-02-28a.pdfUnrealized gains2030-02-28a.pdfCharges and Compensation ReportNot useda.pdf, pages 1 to 3");
+    expect(app.text()).toContain("Book cost");
+    expect(app.text()).not.toContain("There is no book cost");
+    await app.press(/^Import 34 activities/);
+    await app.until(() => app.text().includes("Import complete"));
   });
 
   it("drops an error about the past imports once they can be read", async () => {

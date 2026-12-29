@@ -100,10 +100,12 @@ describe("the retirement page", () => {
     host.others = [
       { id: "h", kind: "PROPERTY", name: "Home", currency: "CAD", marketValue: "810000", valuationDate: "2030-05-01T00:00:00Z" },
       { id: "l", kind: "LIABILITY", name: "Loan", currency: "CAD", marketValue: "-290000", valuationDate: "2030-05-01" },
+      // Today's balance, worked out from its payments.
+      { id: "m", kind: "liability", name: "Mortgage", currency: "CAD", marketValue: "270000.5", valuationDate: "2025-06-15T12:00:00Z", metadata: { loan_projection: "{}" } },
     ];
     await save({ homeValue: "0", saleMonth: "", mortgageBalance: "0", houseAsOf: "" });
     const h = await read();
-    expect(h.others.map((o) => [o.kind, o.value, o.date])).toEqual([["property", "810000.00", "2030-05-01"], ["liability", "290000.00", "2030-05-01"]]);
+    expect(h.others.map((o) => [o.kind, o.value, o.date])).toEqual([["property", "810000.00", "2030-05-01"], ["liability", "290000.00", "2030-05-01"], ["liability", "270000.50", TODAY]]);
     expect(calculateRetirement(h).netWorth).toBe("1230000.30");
   });
 
@@ -123,7 +125,7 @@ describe("the retirement page", () => {
   });
 
   it("reads the plan type from the group, then from the name", () => {
-    expect([{ group: "Spousal RRSP", name: "x" }, { group: "Mine", name: "My TFSA" }, { group: "Non-registered", name: "old RRSP" }, { name: "Broker" }].map(registrationOfAccount))
-      .toEqual(["Spousal RRSP", "TFSA", "Non-registered", "Non-registered"]);
+    expect([{ group: "Spousal RRSP", name: "x" }, { group: "Mine", name: "My TFSA" }, { group: "Non-registered", name: "old RRSP" }, { name: "Broker" }, { group: "1234-5678 Quebec Inc", name: "Non-registered CAD 9ZZ1D" }].map(registrationOfAccount))
+      .toEqual(["Spousal RRSP", "TFSA", "Non-registered", "Non-registered", "Non-registered"]);
   });
 });

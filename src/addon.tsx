@@ -50,7 +50,7 @@ function connect(ctx: AddonContext): Host {
 interface Visit { location?: unknown }
 /** The three pages scroll as one, so each would open where the last one was left. */
 function Top({ children }: { children: ReactNode }) {
-  useEffect(() => window.scrollTo(0, 0), []);
+  useEffect(() => { window.scrollTo(0, 0); }, []);
   return children;
 }
 const Importer = ({ location }: Visit) => (host ? <Top><ImporterPage host={host} visit={location} /></Top> : null);

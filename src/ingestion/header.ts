@@ -9,6 +9,27 @@ export interface PageFrame {
 
 const LONG = "[A-Za-z]+ \\d{1,2}, \\d{4}";
 
+const WHO = /^FOR: (.+) \(#([\w-]+)\)$/;
+const PERIOD = new RegExp(`^(?:From ${LONG} to|As at) ${LONG}`);
+/** Some reports print the advisor on the same line, in front of it. */
+const CREATED = new RegExp(`(?:^| )Created on ${LONG}$`);
+
+/** What tells one report in a file from the next. The title is null when the page does not have NDEX's title block. */
+export function readIdentity(lines: TextLine[]): { title: string | null; period: string | null; footer: PageFrame["footer"] } {
+  const block = lines.slice(0, 5).map(lineText);
+  const isNdex = block.some((t) => WHO.test(t) || CREATED.test(t));
+  return {
+    title: isNdex ? block[0]! : null,
+    period: block.flatMap((t) => PERIOD.exec(t) ?? [])[0] ?? null,
+    footer: lines.map(footerOf).find((f) => f !== null) ?? null,
+  };
+}
+
+function footerOf(line: TextLine): PageFrame["footer"] {
+  const foot = line.y < 40 ? /^(\d+)\/(\d+)$/.exec(lineText(line)) : null;
+  return foot && { page: Number(foot[1]), of: Number(foot[2]) };
+}
+
 /** Splits a page into its repeated title block, its footer and everything else. */
 export function readFrame(lines: TextLine[], title: string, page: number): PageFrame {
   const header: ReportHeader = {
@@ -23,7 +44,7 @@ export function readFrame(lines: TextLine[], title: string, page: number): PageF
     const text = lineText(line);
     if (inTitleBlock) {
       if (text.startsWith(title) || text === "(Process Date)") continue;
-      const who = /^FOR: (.+) \(#([\w-]+)\)$/.exec(text);
+      const who = WHO.exec(text);
       if (who) {
         header.householdName = who[1]!;
         header.householdId = who[2]!;
@@ -45,9 +66,9 @@ export function readFrame(lines: TextLine[], title: string, page: number): PageF
         continue;
       }
     }
-    const foot = /^(\d+)\/(\d+)$/.exec(text);
-    if (foot && line.y < 40) {
-      footer = { page: Number(foot[1]), of: Number(foot[2]) };
+    const foot = footerOf(line);
+    if (foot) {
+      footer = foot;
       continue;
     }
     body.push(line);

@@ -17,7 +17,7 @@ export function DropZone({ disabled, onFiles }: { disabled: boolean; onFiles: (f
     >
       <p className="font-medium">Drop your NDEX PDF reports here</p>
       <p className="text-muted-foreground mb-4 mt-1 text-sm">
-        Add the activity and position reports together for a full reconciliation. Files are read on this computer.
+        Add all reports together, in one PDF or several. Files are read on this computer.
       </p>
       <Button variant="outline" disabled={disabled} onClick={() => input.current?.click()}>Choose files</Button>
       <input
