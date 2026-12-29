@@ -57,6 +57,10 @@ describe("benchmark settings", () => {
         expect(b.weights.reduce((s, w) => s.plus(w.pct), D(0)).toFixed(), b.name).toBe("100");
     expect(benchmarks(DEFAULT_SETTINGS).find((b) => b.id === "boring")!.weights).toHaveLength(10);
   });
+  it("holds the same ten in both Boring TFSA portfolios", () => {
+    const tickers = (id: string) => benchmarks(DEFAULT_SETTINGS).find((b) => b.id === id)!.weights.map((w) => w.ticker);
+    expect(tickers("boring-risk")).toEqual(tickers("boring"));
+  });
   it("rejects tickers and shares that cannot be used", () => {
     expect(settingsProblem(DEFAULT_SETTINGS)).toBeNull();
     for (const bad of [{ equity: "../x" }, { equity: "" }, { bond: DEFAULT_SETTINGS.equity }, { equityPct: "0" }, { equityPct: "100" }, { equityPct: "-5" }])

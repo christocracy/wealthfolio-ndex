@@ -28,7 +28,7 @@ describe("the monthly update", () => {
     expect(host.synced[0]!.length).toBeGreaterThan(0);
     expect(new Set(host.synced[0])).toEqual(new Set(host.rows.map((x) => x.assetId).filter(Boolean)));
     expect(r.record).toMatchObject({ value: r.performance!.own.finalValue, netWorth: r.retirement!.netWorth, through: r.performance!.to });
-    expect(r.record!.benchmarks).toHaveLength(6);
+    expect(r.record!.benchmarks).toHaveLength(7);
     // Stops listening once it is done.
     expect(Object.values(host.listeners).map((l) => l.size)).toEqual([0, 0, 0]);
   });

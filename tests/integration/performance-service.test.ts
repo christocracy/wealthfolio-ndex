@@ -44,7 +44,7 @@ describe("performance", () => {
     // Two months are too short for a yearly rate.
     expect(r.own).toMatchObject({ twrAnnual: null, xirr: null });
     // A benchmark whose price never moves ends with exactly the money put in.
-    expect(r.benchmarks).toHaveLength(6);
+    expect(r.benchmarks).toHaveLength(7);
     for (const b of r.benchmarks) expect(b, b.name).toMatchObject({ problem: null, measures: { finalValue: r.invested.at(-1), twr: "0.00" } });
   });
 
@@ -111,7 +111,7 @@ describe("performance", () => {
   it("loses only the benchmarks that use a ticker with no prices", async () => {
     (host.benchmarkPrices as Map<string, never>).delete("DOL.TO");
     const r = await calculatePerformance(host);
-    expect(r.benchmarks.filter((b) => b.problem).map((b) => [b.id, b.problem])).toEqual([["boring", "Yahoo Finance answered 404 for DOL.TO"]]);
+    expect(r.benchmarks.filter((b) => b.problem).map((b) => [b.id, b.problem])).toEqual(["boring", "boring-risk"].map((id) => [id, "Yahoo Finance answered 404 for DOL.TO"]));
   });
 
   it("remembers the benchmark settings, and refuses ones it cannot use", async () => {

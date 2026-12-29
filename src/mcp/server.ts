@@ -53,7 +53,7 @@ export function createServer(path: string, clock = () => new Date()): McpServer 
   server.registerTool("benchmark_comparison", {
     title: "Benchmark comparison", annotations,
     inputSchema: z.strictObject({ includeHistory: z.boolean().default(false).describe("Also return the value of each at every month-end") }),
-    description: "What the same deposits and withdrawals would be worth in VFV, XIC, XEQT, gold, a stock and bond mix, or the user's \"Boring TFSA\" portfolio, compared with the actual portfolio.",
+    description: "What the same deposits and withdrawals would be worth in VFV, XIC, XEQT, gold, a stock and bond mix, or the user's \"Boring TFSA\" portfolio (equal weights, or risk-balanced), compared with the actual portfolio.",
   }, ({ includeHistory }) => answer((s) => benchmarkComparison(s, includeHistory, clock())));
 
   const changes = z.strictObject(Object.fromEntries(Object.entries(WHAT_IF).map(([k, text]) =>

@@ -100,7 +100,7 @@ For each month, it values the holdings at that day's closing prices and shows th
 
 Open **NDEX Performance** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
 
-- **The same money elsewhere** shows what you would have if every deposit, transfer and withdrawal had gone into another portfolio on the same day: VFV, XIC, XEQT, gold (GLD), a 60/40 mix, or the "Boring TFSA" of eight Canadian stocks and two dividend funds (XDG and XEI). You can change the mix and how often portfolios are rebalanced.
+- **The same money elsewhere** shows what you would have if every deposit, transfer and withdrawal had gone into another portfolio on the same day: VFV, XIC, XEQT, gold (GLD), a 60/40 mix, or the "Boring TFSA" of eight Canadian stocks and two dividend funds (XDG and XEI). The Boring TFSA appears twice: with 10% in each holding, and risk-balanced, with less in the holdings that move most. You can change the mix and how often portfolios are rebalanced.
 - **Checked against NDEX** puts NDEX's printed returns beside the calculated ones.
 - **Money in, money out and fees** covers each year, with fees by kind.
 

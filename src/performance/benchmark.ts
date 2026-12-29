@@ -24,6 +24,14 @@ export const DEFAULT_SETTINGS: BenchmarkSettings = { rebalancing: "annual", equi
 
 const BORING = ["XDG.TO", "XEI.TO", "BAM.TO", "BN.TO", "CSU.TO", "DOL.TO", "ENB.TO", "FTS.TO", "CNR.TO", "TD.TO"];
 
+/**
+ * The same ten, weighted so that each adds about the same risk. Worked out once
+ * from weekly prices, December 2022 to December 2026, and rounded; not updated.
+ */
+const BORING_RISK_BALANCED: Record<string, string> = {
+  "XDG.TO": "14", "XEI.TO": "13", "BAM.TO": "6", "BN.TO": "6", "CSU.TO": "7", "DOL.TO": "10", "ENB.TO": "11", "FTS.TO": "14", "CNR.TO": "10", "TD.TO": "9",
+};
+
 export function benchmarks(s: BenchmarkSettings): Benchmark[] {
   const single = (id: string, name: string, ticker: string): Benchmark => ({ id, name, weights: [{ ticker, pct: "100" }] });
   return [
@@ -36,6 +44,7 @@ export function benchmarks(s: BenchmarkSettings): Benchmark[] {
       weights: [{ ticker: s.equity, pct: s.equityPct }, { ticker: s.bond, pct: new Decimal(100).minus(s.equityPct).toFixed() }],
     },
     { id: "boring", name: "Boring TFSA", weights: BORING.map((ticker) => ({ ticker, pct: "10" })) },
+    { id: "boring-risk", name: "Boring TFSA, risk-balanced", weights: BORING.map((ticker) => ({ ticker, pct: BORING_RISK_BALANCED[ticker]! })) },
   ];
 }
 
