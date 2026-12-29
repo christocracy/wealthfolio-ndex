@@ -44,7 +44,7 @@ describe("performance", () => {
     // Two months are too short for a yearly rate.
     expect(r.own).toMatchObject({ twrAnnual: null, xirr: null });
     // A benchmark whose price never moves ends with exactly the money put in.
-    expect(r.benchmarks).toHaveLength(7);
+    expect(r.benchmarks).toHaveLength(8);
     for (const b of r.benchmarks) expect(b, b.name).toMatchObject({ problem: null, measures: { finalValue: r.invested.at(-1), twr: "0.00" } });
   });
 

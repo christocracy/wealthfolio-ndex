@@ -61,6 +61,10 @@ describe("benchmark settings", () => {
     const tickers = (id: string) => benchmarks(DEFAULT_SETTINGS).find((b) => b.id === id)!.weights.map((w) => w.ticker);
     expect(tickers("boring-risk")).toEqual(tickers("boring"));
   });
+  it("keeps the XEQT and XIC mix apart from the mix in the settings", () => {
+    const mix = benchmarks({ ...DEFAULT_SETTINGS, equity: "VFV.TO", equityPct: "80" }).find((b) => b.id === "global-canada")!;
+    expect(mix.weights).toEqual([{ ticker: "XEQT.TO", pct: "50" }, { ticker: "XIC.TO", pct: "50" }]);
+  });
   it("rejects tickers and shares that cannot be used", () => {
     expect(settingsProblem(DEFAULT_SETTINGS)).toBeNull();
     for (const bad of [{ equity: "../x" }, { equity: "" }, { bond: DEFAULT_SETTINGS.equity }, { equityPct: "0" }, { equityPct: "100" }, { equityPct: "-5" }])

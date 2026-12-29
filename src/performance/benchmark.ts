@@ -38,6 +38,8 @@ export function benchmarks(s: BenchmarkSettings): Benchmark[] {
     single("sp500", "S&P 500 (VFV)", "VFV.TO"),
     single("canada", "Canadian stocks (XIC)", "XIC.TO"),
     single("global", "Global stocks (XEQT)", "XEQT.TO"),
+    // XEQT is about a quarter XIC already, so this is a little over 60% Canadian.
+    { id: "global-canada", name: "50/50 XEQT and XIC", weights: [{ ticker: "XEQT.TO", pct: "50" }, { ticker: "XIC.TO", pct: "50" }] },
     single("gold", "Gold (GLD)", "GLD"),
     {
       id: "balanced", name: `${s.equityPct}/${new Decimal(100).minus(s.equityPct)} stocks and bonds`,
