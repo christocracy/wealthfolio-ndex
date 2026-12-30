@@ -6,12 +6,12 @@ import { notListed } from "../valuation/position-check";
 import { lastDay, lastWeekday, monthlyStatus, localToday, type MonthlyStatus } from "../workflow/schedule";
 import { lastDayIn, listBatches, unfinishedBatches } from "./batches";
 import { readAccounts, type Progress } from "./import-service";
-import { calculatePerformance, gapWarning, type PerformanceHost, type PerformanceResult } from "./performance-service";
+import { calculatePerformance, gapWarning, type PerformanceResult } from "./performance-service";
 import { calculateRetirement, householdProblems, readHousehold, type Household, type RetirementHost, type RetirementResult } from "./retirement-service";
-import { checkValuation, readHoldings, savedReports, type ValuationResult } from "./valuation-service";
+import { checkValuation, readHoldings, savedReports, type ValuationHost, type ValuationResult } from "./valuation-service";
 
-export interface MonthlyHost extends PerformanceHost, Omit<RetirementHost, "portfolio" | "accounts" | "activities" | "storage"> {
-  portfolio: PerformanceHost["portfolio"] & RetirementHost["portfolio"];
+export interface MonthlyHost extends ValuationHost, Omit<RetirementHost, "portfolio" | "accounts" | "activities" | "storage"> {
+  portfolio: ValuationHost["portfolio"] & RetirementHost["portfolio"];
   market: Pick<MarketDataAPI, "sync">;
   events: { market: Pick<EventsAPI["market"], "onSyncStart">; portfolio: Pick<EventsAPI["portfolio"], "onUpdateComplete" | "onUpdateError"> };
   files: Pick<FilesAPI, "openSaveDialog">;
@@ -38,7 +38,6 @@ export interface UpdateRecord {
   invested: string;
   twrAnnual: string | null;
   xirr: string | null;
-  benchmarks: { name: string; ahead: string | null }[];
   netWorth: string | null;
   /** After-tax yearly spending the plan could support. */
   affordable: string | null;
@@ -167,7 +166,7 @@ async function refreshPrices(host: MonthlyHost, timing: Timing, progress: Progre
 const endsEarly = (m: { period: string; date: string }) => m.date < lastWeekday(lastDay(m.period));
 
 /**
- * Everything that follows an import: prices, month-ends, returns, benchmarks
+ * Everything that follows an import: prices, month-ends, returns
  * and the retirement plan. Changes nothing in Wealthfolio except its prices.
  * One step failing does not stop the others, and is always reported.
  */
@@ -215,14 +214,13 @@ export async function runUpdate(host: MonthlyHost, progress: Progress = () => {}
     ] };
   });
 
-  await step("performance", "Recalculate returns and benchmarks", async () => {
+  await step("performance", "Recalculate returns", async () => {
     const p = await calculatePerformance(host, progress);
     result.performance = p;
     const last = (await listUpdates(host)).at(-1)?.through ?? "";
     return { notes: gapWarning(p.gaps.filter((g) => g.until <= last)).map((w) => `Seen before: ${w}`), details: [
       ...p.warnings, ...gapWarning(p.gaps.filter((g) => g.until > last)),
       ...p.priceProblems.map((c) => `${securityLabel(c.security)}: ${c.status === "disagrees" ? "its prices disagree with your trades. A split may be missing" : "no market price to check your trades against"}`),
-      ...p.benchmarks.flatMap((b) => (b.problem ? [`${b.name}: ${b.problem}`] : [])),
     ] };
   });
 
@@ -247,7 +245,7 @@ export async function runUpdate(host: MonthlyHost, progress: Progress = () => {}
     const same = updates.find(isSame);
     const record: UpdateRecord = {
       at: result.at, batchId: batch.id, through: p.to, value: p.own.finalValue, invested: p.invested[p.invested.length - 1]!,
-      twrAnnual: p.own.twrAnnual, xirr: p.own.xirr, benchmarks: p.benchmarks.map((b) => ({ name: b.name, ahead: b.ahead })),
+      twrAnnual: p.own.twrAnnual, xirr: p.own.xirr,
       // Updating again must not lose what the last update of the same import could still work out.
       netWorth: result.retirement?.netWorth ?? same?.netWorth ?? null, affordable: base?.affordable ?? same?.affordable ?? null,
       attention: result.steps.filter((s) => s.status === "attention" || s.status === "failed").length,

@@ -28,7 +28,6 @@ describe("the monthly update", () => {
     expect(host.synced[0]!.length).toBeGreaterThan(0);
     expect(new Set(host.synced[0])).toEqual(new Set(host.rows.map((x) => x.assetId).filter(Boolean)));
     expect(r.record).toMatchObject({ value: r.performance!.own.finalValue, netWorth: r.retirement!.netWorth, through: r.performance!.to });
-    expect(r.record!.benchmarks).toHaveLength(8);
     // Stops listening once it is done.
     expect(Object.values(host.listeners).map((l) => l.size)).toEqual([0, 0, 0]);
   });
@@ -135,10 +134,6 @@ describe("the monthly update", () => {
     await timedUpdate(host, [...ended]);
     // Once for the month-ends and once for the returns, but not at every look for the late price.
     expect(host.requests.filter((u) => u.includes("bankofcanada"))).toHaveLength(2);
-    silent("yahoo");
-    const { result } = await timedUpdate(host, [...ended]);
-    expect(host.requests.filter((u) => u.includes("yahoo"))).toHaveLength(2);
-    expect(result.performance!.benchmarks.every((b) => b.problem === "Yahoo Finance could not be reached")).toBe(true);
   });
 
   it("waits for the price of a security that was sold, or names it", async () => {

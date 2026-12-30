@@ -1,8 +1,8 @@
 {
   "id": "ndex-importer",
   "name": "NDEX Importer",
-  "version": "0.5.6",
-  "description": "Imports NDEX Systems PDF reports each month, reconciles them to the cent, checks returns, compares simulated benchmarks, and projects your retirement.",
+  "version": "0.6.0",
+  "description": "Imports NDEX Systems PDF reports each month, reconciles them to the cent, checks returns, and projects your retirement.",
   "author": "Local",
   "main": "dist/addon.js",
   "sdkVersion": "3.14.1",
@@ -103,7 +103,7 @@
       "functions": [
         "request"
       ],
-      "purpose": "Download the Bank of Canada's daily US-dollar rates, which needs only a date range, and benchmark prices from Yahoo Finance, which needs only a ticker and a date range"
+      "purpose": "Download the Bank of Canada's daily US-dollar rates, which needs only a date range"
     },
     {
       "category": "alternative-assets",
@@ -138,8 +138,7 @@
   ],
   "network": {
     "allowedHosts": [
-      "www.bankofcanada.ca",
-      "query1.finance.yahoo.com"
+      "www.bankofcanada.ca"
     ]
   },
   "keywords": [

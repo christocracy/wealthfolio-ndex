@@ -8,16 +8,6 @@ export const SNAPSHOT_NAME = "ndex-analytics.json";
 const FORMAT = "ndex-analytics";
 const VERSION = 1;
 
-export interface SnapshotBenchmark {
-  name: string;
-  weights: { ticker: string; pct: string }[];
-  measures: PerformanceResult["own"] | null;
-  ahead: string | null;
-  problem: string | null;
-  /** One value for each date in `history.dates`. */
-  values: string[];
-}
-
 /**
  * What an assistant may read: totals and results, never the records behind
  * them. Account names and numbers, transactions, holdings and corporate tax
@@ -33,8 +23,7 @@ export interface Snapshot {
   through: string;
   steps: Pick<UpdateStep, "name" | "status">[];
   change: UpdateChange | null;
-  performance: Pick<PerformanceResult, "own" | "feeDrag" | "feeRate" | "years" | "returns" | "months" | "periods" | "rateSource"> & { rebalancing: string };
-  benchmarks: SnapshotBenchmark[];
+  performance: Pick<PerformanceResult, "own" | "feeDrag" | "feeRate" | "years" | "returns" | "months" | "periods" | "rateSource">;
   /** The last trading day of each month. */
   history: { dates: string[]; values: string[]; invested: string[] };
   monthEnds: { month: string; date: string; ndex: string; rebuilt: string | null; differencePct: string | null; status: string }[];
@@ -51,16 +40,15 @@ export function buildSnapshot(u: UpdateResult): Snapshot {
   const p = u.performance;
   if (!p) throw new Error("There are no returns to save yet. Fix the problem above, then update again");
   const ends = p.dates.flatMap((d, i) => (i === p.dates.length - 1 || p.dates[i + 1]!.slice(0, 7) !== d.slice(0, 7) ? [i] : []));
-  const at = (values: string[]) => (values.length ? ends.map((i) => values[i]!) : []);
+  const at = (values: string[]) => ends.map((i) => values[i]!);
   const { household: h } = u;
   return {
     format: FORMAT, version: VERSION, createdAt: u.at, currency: "CAD", from: p.from, through: p.to,
     steps: u.steps.map(({ name, status }) => ({ name, status })), change: u.change,
     performance: {
       own: p.own, feeDrag: p.feeDrag, feeRate: p.feeRate, years: p.years, returns: p.returns, months: p.months, periods: p.periods,
-      rateSource: p.rateSource, rebalancing: p.settings.rebalancing,
+      rateSource: p.rateSource,
     },
-    benchmarks: p.benchmarks.map(({ name, weights, measures, ahead, problem, values }) => ({ name, weights, measures, ahead, problem, values: at(values) })),
     history: { dates: at(p.dates), values: at(p.values), invested: at(p.invested) },
     monthEnds: (u.valuation?.months ?? []).map((m) => ({ month: m.period, date: m.date, ndex: m.reported, rebuilt: m.rebuilt, differencePct: m.differencePct, status: m.status })),
     priceProblems: p.priceProblems.length,

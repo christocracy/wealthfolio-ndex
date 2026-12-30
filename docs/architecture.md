@@ -24,7 +24,7 @@ The alternative was to extend Wealthfolio's own statement importer (`crates/stat
 | Splits, transfers, withholding tax, notional distributions | Complete | Reuse |
 | Average cost | Per account only | Reuse; see limits below |
 | TWR, IRR, benchmark comparison | Provided | Reuse, and check against NDEX |
-| Simulated benchmark receiving the same cash flows | Partly: ignores dividends | Add-on, with dividends reinvested |
+| Simulated benchmark receiving the same cash flows | Partly: ignores dividends | In the separate Portfolio Comparison add-on |
 | Portfolios (groups of accounts) | Provided, without an owner or tax treatment | Add-on keeps the owner of each account |
 | Mortgage, property and other assets | Provided, read-only to add-ons | Copied into the plan when you ask |
 | Retirement projection | Provided, not Canadian | Add-on for QPP, OAS and corporate accounts |
@@ -43,7 +43,7 @@ PDF -> ingestion -> normalization -> reconciliation -> persistence -> Wealthfoli
 - **`src/normalization`** turns rows into activities. It pairs transfers and currency conversions, joins withholding tax to its dividend, and tells apart two securities that share a ticker.
 - **`src/reconciliation`** replays the activities, compares cash, units and book costs with the reports, and works out missing book costs. All arithmetic is decimal.
 - **`src/valuation`** values the holdings on a date, and checks prices against trades and NDEX. It has no access to Wealthfolio or the network.
-- **`src/performance`** calculates returns and fees, and simulates benchmarks. It has no access to Wealthfolio or the network.
+- **`src/performance`** calculates returns and fees. It has no access to Wealthfolio or the network.
 - **`src/retirement`** holds the plan, mortgage, pensions, projection and stress tests. It has no access to Wealthfolio or the network.
 - **`src/workflow`** works out which reports are due. It has no access to Wealthfolio or the network.
 - **`src/analytics`** defines the file an assistant may read.
@@ -130,18 +130,6 @@ Counting all fees and their sales tax as withdrawals on their actual dates then 
 
 The calculated returns use daily values instead, so they differ from NDEX a little each month. The two causes are the method and NDEX's slightly lower prices. The page shows the difference and does not adjust either figure. It compares a month or a period only when prices and transactions reach both its ends. A single weekday without a price can be a holiday, so it does not count as missing. When no return report covers a whole period, NDEX's return after fees is left out for it.
 
-### Benchmarks
-
-- Each benchmark receives the household's flows, in CAD, on the same days, and trades at that day's close.
-- Dividends are reinvested on the ex-dividend day. Prices are Yahoo's plain closes plus its dividends, and are checked against Yahoo's own dividend-adjusted prices. A ticker that fails the check is not used.
-- US-listed benchmarks are converted at each day's Bank of Canada rate.
-- Rebalancing happens at the close of the first trading day of a year or quarter. No step uses a later price.
-- **The choice of benchmarks is itself hindsight.** The Boring TFSA names were picked knowing how they did. The page says so. The risk-balanced weights add a second layer: they were worked out once from weekly prices between December 2022 and December 2026, so a comparison over those years uses what was only known at the end.
-- **The user's own portfolios** are stored with the add-on's settings in Wealthfolio, never in this code, because they can be what the household really held. Such a snapshot leaves out later trades.
-- Commissions, foreign withholding tax on dividends, and income tax are not modelled, which flatters the benchmarks. Fund fees are already in their prices.
-
-Wealthfolio can also replay flows into a benchmark, but uses prices without dividends, so the add-on does its own.
-
 ## How the retirement projection works
 
 The projection moves month by month from today to the plan's last age, in decimal arithmetic. There is no randomness, so the same plan always gives the same answer. Each month, in order: growth, contributions, mortgage, house sale, then pensions and withdrawals.
@@ -184,7 +172,7 @@ Investment return, inflation and house growth follow the 2026 projection guideli
 
 ## How the monthly update works
 
-After an import, four steps run in order: prices, month-ends, returns and benchmarks, retirement. One failing does not stop the others, and none changes an account or activity.
+After an import, four steps run in order: prices, month-ends, returns, retirement. One failing does not stop the others, and none changes an account or activity.
 
 - **Finished does not mean complete.** Wealthfolio announces that a refresh has finished even when a price provider sent nothing. So the add-on checks that every security you hold has a price from the last weekday covered or later, and that every one you sold has prices at all. It names those still missing.
 - **Waiting for the right job.** Wealthfolio does one job at a time, and starts some by itself. It announces when a download starts and when the calculation after it ends, but not whose it was. The add-on ignores an end whose start it did not see. While prices are late, it waits as long as something still happens, for three minutes at most, and half a minute more after the last sign of life. Then it goes on and says what was missing.
@@ -227,7 +215,6 @@ PDF is a stopgap, because NDEX's CSV export does not work at the moment. Only `s
 - **QPP is taken as you enter it.** Retiring early lowers it, because years without contributions count.
 - **Gains, attribution by security and currency effects are not calculated here.** Wealthfolio shows gains from the book costs it has.
 - **A small holding can hide a split's ratio.** 99 units that become 9 fit 1 for 11 as well as 1 for 10, and NDEX prints only units. A wrong guess leaves prices from before the split wrong. The add-on then says that they disagree with your trades.
-- **Benchmark prices come from an unofficial Yahoo Finance address,** which can change or refuse requests. After two requests in a row without an answer, the add-on asks no more. Your own returns do not depend on it.
 - **Wealthfolio's own totals use its own rates.** The add-on's comparison does not change them.
 - **Average cost is per account.** Canadian rules pool identical property across a taxpayer's non-registered accounts, so gains here are not tax figures.
 - **Wealthfolio skips a purchase it cannot convert.** A US security bought in a CAD account needs a USD/CAD rate. Without one, holdings are wrong until rates are downloaded, although the activities are saved correctly.
@@ -238,7 +225,7 @@ PDF is a stopgap, because NDEX's CSV export does not work at the moment. Only `s
 
 1. **Import and reconcile (done).** A reader for each report, normalization, preview, reconciliation, undo.
 2. **Portfolio reconstruction (done).** Prices checked against trades, Bank of Canada rates, month-end values compared with NDEX, and book costs from its gains reports.
-3. **Performance (done, except gains).** TWR and XIRR checked against NDEX, fees, and simulated benchmarks receiving the same cash flows.
+3. **Performance (done, except gains).** TWR and XIRR checked against NDEX, and fees. Simulated benchmarks moved to the Portfolio Comparison add-on in 0.6.0.
 4. **Canadian retirement dashboard (done).** Owners, corporate balances entered by hand, mortgage, QPP, OAS, projection and stress tests, all from editable assumptions.
 5. **Monthly routine and read-only MCP access (done).** Reports due, one import followed by every recalculation, a record of each update, and a local MCP server for the results.
 6. **A better source than PDF (waiting for NDEX).** CSV once its export works, or an API if NDEX offers one. See [above](#if-ndex-offers-csv-or-api-access).

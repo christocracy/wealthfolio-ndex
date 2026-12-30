@@ -1,17 +1,13 @@
-import type { NetworkAPI } from "@wealthfolio/addon-sdk/host-api";
 import Decimal from "decimal.js";
 import { securityLabel } from "../normalization/types";
-import { DEFAULT_SETTINGS, benchmarks, settingsProblem, simulate, type BenchmarkSettings } from "../performance/benchmark";
 import { dailyHistory, total, type Day, type ExternalFlow, type Fee, type FeeKind, type PriceGap } from "../performance/daily";
 import { compareMonths, comparePeriods, type MonthComparison, type PeriodComparison } from "../performance/ndex";
 import {
   annualize, dayReturns, link, linkBy, maxDrawdown, percent, rollingYears, volatility, xirr, type Drawdown, type Grouping,
 } from "../performance/returns";
-import { PRICE_HEADERS, pricesUrl, readAssetHistory, type AssetHistory } from "../performance/total-return";
 import type { PriceCheck } from "../valuation/price-check";
-import type { ImportHost } from "./host";
 import type { Progress } from "./import-service";
-import { HOW_TO_APPROVE, notApproved, readPortfolio, type ValuationHost } from "./valuation-service";
+import { readPortfolio, type ValuationHost } from "./valuation-service";
 
 /** Percentages are strings with two decimals; amounts are CAD. */
 export interface Measures {
@@ -24,18 +20,6 @@ export interface Measures {
   xirr: string | null;
   drawdown: { pct: string; peak: string; trough: string };
   volatility: string | null;
-}
-
-export interface BenchmarkResult {
-  id: string;
-  name: string;
-  weights: { ticker: string; pct: string }[];
-  /** Null when it could not be simulated; the problem says why. */
-  measures: Measures | null;
-  /** Final value minus the household's. */
-  ahead: string | null;
-  values: string[];
-  problem: string | null;
 }
 
 export interface YearSummary {
@@ -67,31 +51,12 @@ export interface PerformanceResult {
   returns: Record<Grouping | "rolling", { period: string; pct: string }[]>;
   months: MonthComparison[];
   periods: PeriodComparison[];
-  benchmarks: BenchmarkResult[];
-  /** Ticker -> name, for the benchmark securities that Yahoo named. */
-  securities: Record<string, string>;
-  settings: BenchmarkSettings;
   priceProblems: PriceCheck[];
   gaps: PriceGap[];
   warnings: string[];
 }
 
-export interface PerformanceHost extends ValuationHost { network: Pick<NetworkAPI, "request"> }
-
-const SETTINGS = "settings.benchmarks";
-
-export async function readSettings(host: Pick<ImportHost, "storage">): Promise<BenchmarkSettings> {
-  const raw = await host.storage.get(SETTINGS);
-  return raw ? { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<BenchmarkSettings>) } : DEFAULT_SETTINGS;
-}
-
-export async function saveSettings(host: Pick<ImportHost, "storage">, settings: BenchmarkSettings): Promise<void> {
-  const problem = settingsProblem(settings);
-  if (problem) throw new Error(problem);
-  await host.storage.set(SETTINGS, JSON.stringify(settings));
-}
-
-export async function calculatePerformance(host: PerformanceHost, progress: Progress = () => {}): Promise<PerformanceResult> {
+export async function calculatePerformance(host: ValuationHost, progress: Progress = () => {}): Promise<PerformanceResult> {
   const { reports, input, warnings, priceChecks } = await readPortfolio(host, progress);
   progress("Valuing every trading day");
   const history = withReasons(() => dailyHistory(input), warnings);
@@ -99,13 +64,11 @@ export async function calculatePerformance(host: PerformanceHost, progress: Prog
   const [first, last] = [days[0]!, days[days.length - 1]!];
   // When the newest prices are late, what moved after them is not in any value yet.
   const [flows, fees] = [history.flows.filter((f) => f.date <= last.date), history.fees.filter((f) => f.date <= last.date)];
-  const settings = await readSettings(host);
   // Prices from after the reports count here. When a month ends with a holiday, they show that no more will come for it.
   const priced = [...input.prices.values()].map((p) => p[p.length - 1]?.date ?? "").sort().pop() ?? "";
   const through = priced < input.coveredTo ? priced : input.coveredTo;
 
   const own = measure(days, flows);
-  const simulated = await runBenchmarks(host, days, flows, input.rates, settings, warnings, progress);
   const returns = dayReturns(days);
   const list = (m: Map<string, Decimal>) => [...m].map(([period, f]) => ({ period, pct: percent(f) }));
   const averageValue = days.reduce((s, d) => s.plus(d.value), new Decimal(0)).div(days.length);
@@ -122,8 +85,7 @@ export async function calculatePerformance(host: PerformanceHost, progress: Prog
     returns: { month: list(linkBy(returns, "month")), quarter: list(linkBy(returns, "quarter")), year: list(linkBy(returns, "year")), rolling: list(rollingYears(returns)) },
     months: compareMonths(history, reports.months, through),
     periods: reports.returns ? comparePeriods(history, reports.months, reports.returns, through) : [],
-    ...simulated,
-    settings, warnings, gaps: history.gaps, priceProblems: priceChecks.filter((p) => p.status !== "agrees"),
+    warnings, gaps: history.gaps, priceProblems: priceChecks.filter((p) => p.status !== "agrees"),
   };
 }
 
@@ -182,55 +144,4 @@ function summarizeYears(days: Day[], flows: ExternalFlow[], fees: Fee[]): YearSu
     opening = closing;
     return summary;
   });
-}
-
-async function runBenchmarks(
-  host: PerformanceHost, days: Day[], flows: ExternalFlow[], rates: Parameters<typeof simulate>[3], settings: BenchmarkSettings, warnings: string[], progress: Progress,
-): Promise<Pick<PerformanceResult, "benchmarks" | "securities">> {
-  const [first, last] = [days[0]!, days[days.length - 1]!];
-  const wanted = benchmarks(settings);
-  const tickers = [...new Set(wanted.flatMap((b) => b.weights.map((w) => w.ticker)))];
-  const assets = new Map<string, AssetHistory>();
-  const problems = new Map<string, string>();
-  const UNREACHABLE = "Yahoo Finance could not be reached";
-  let silent = 0;
-  for (const [i, ticker] of tickers.entries()) {
-    // Each try can take 20 seconds, so two without any answer are enough.
-    if (silent === 2) { problems.set(ticker, UNREACHABLE); continue; }
-    progress(`Reading benchmark prices (${i + 1} of ${tickers.length})`);
-    try {
-      const response = await host.network.request({ url: pricesUrl(ticker, first.date, last.date), headers: PRICE_HEADERS, timeoutSecs: 20 }).catch((e) => {
-        silent++;
-        // The Mac app gives no reason, only "The operation could not be completed".
-        throw notApproved(e) ? e : new Error(UNREACHABLE);
-      });
-      silent = 0;
-      if (response.status !== 200) throw new Error(`Yahoo Finance answered ${response.status} for ${ticker}`);
-      assets.set(ticker, readAssetHistory(ticker, response.body));
-    } catch (e) {
-      const denied = notApproved(e);
-      problems.set(ticker, denied ? "Not approved to contact Yahoo Finance" : e instanceof Error ? e.message : String(e));
-      // Without approval every other ticker fails the same way.
-      if (denied) {
-        for (const t of tickers) problems.set(t, problems.get(ticker)!);
-        warnings.push(`This add-on is not approved to contact Yahoo Finance, so it cannot simulate the benchmarks. ${HOW_TO_APPROVE}`);
-        break;
-      }
-    }
-  }
-  const securities = Object.fromEntries([...assets.values()].flatMap((a) => (a.name ? [[a.ticker, a.name]] : [])));
-  return { securities, benchmarks: wanted.map((b): BenchmarkResult => {
-    try {
-      const failed = b.weights.map((w) => problems.get(w.ticker)).find(Boolean);
-      if (failed) throw new Error(failed);
-      const simulated = simulate(b, assets, days, rates, settings.rebalancing);
-      const measures = measure(simulated, flows);
-      return {
-        ...b, measures, ahead: simulated[simulated.length - 1]!.value.minus(last.value).toFixed(2),
-        values: simulated.map((d) => d.value.toFixed(2)), problem: null,
-      };
-    } catch (e) {
-      return { ...b, measures: null, ahead: null, values: [], problem: e instanceof Error ? e.message : String(e) };
-    }
-  }) };
 }

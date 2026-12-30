@@ -1,28 +1,19 @@
-import {
-  Alert, AlertDescription, Button, Checkbox, Input,
-} from "@wealthfolio/ui";
+import { Alert, AlertDescription, Button } from "@wealthfolio/ui";
 import { useState } from "react";
-import { gapWarning, type Measures, type PerformanceResult } from "../persistence/performance-service";
-import { settingsProblem, type BenchmarkSettings, type Rebalancing } from "../performance/benchmark";
+import { gapWarning, type PerformanceResult } from "../persistence/performance-service";
 import { dollars, figure, pct, signed } from "./format";
 import { Details, Grid, Section } from "./layout";
-import { CHART_COLORS, LineChart, type Line } from "./line-chart";
-import { Portfolios, type SettingsChange } from "./portfolios";
+import { LineChart, type Line } from "./line-chart";
 import { PriceProblems } from "./valuation-view";
 
-const REBALANCING: Record<Rebalancing, string> = { none: "Never", annual: "Every year", quarterly: "Every quarter" };
 const RANGES = [["6 months", 6], ["1 year", 12], ["All", 0]] as const;
 
-export function PerformanceView({ result: r, busy, onSettings }: {
-  result: PerformanceResult; busy: boolean; onSettings: (change: SettingsChange) => void;
-}) {
+export function PerformanceView({ result: r }: { result: PerformanceResult }) {
   return (
     <>
       {[...r.warnings, ...gapWarning(r.gaps)].map((w) => <Alert key={w}><AlertDescription>{w}.</AlertDescription></Alert>)}
       {r.priceProblems.length > 0 && <PriceProblems checks={r.priceProblems} />}
-      <Benchmarks result={r} />
-      <Portfolios result={r} busy={busy} onChange={onSettings} />
-      <Settings current={r.settings} busy={busy} onSave={onSettings} />
+      <Returns result={r} />
       <NdexCheck result={r} />
       <Fees result={r} />
       <Section title="Returns by period" text="After fees. Periods at either end may be partial.">
@@ -37,18 +28,8 @@ export function PerformanceView({ result: r, busy, onSettings }: {
   );
 }
 
-function Benchmarks({ result: r }: { result: PerformanceResult }) {
-  // A benchmark keeps its colour while others come and go.
-  const [picked, setShown] = useState<(string | null)[]>(["sp500", "balanced", "boring"]);
-  // One that was deleted, or has no figures, must not take up a place.
-  const shown = picked.map((id) => (r.benchmarks.some((b) => b.id === id && b.measures) ? id : null));
+function Returns({ result: r }: { result: PerformanceResult }) {
   const [months, setMonths] = useState(0);
-  const toggle = (id: string) => {
-    const free = shown.indexOf(null);
-    setShown(shown.includes(id) ? shown.map((x) => (x === id ? null : x)) : shown.map((x, i) => (i === free ? id : x)));
-  };
-  const full = !shown.includes(null);
-
   const firstDay = (n: number) => {
     const since = new Date(`${r.to}T00:00:00Z`);
     since.setUTCMonth(since.getUTCMonth() - n);
@@ -58,80 +39,24 @@ function Benchmarks({ result: r }: { result: PerformanceResult }) {
   // A range as long as the history would only repeat "All".
   const ranges = RANGES.filter(([, n]) => !n || firstDay(n) > 0);
   const lines: Line[] = [
-    { id: "own", name: "Your portfolio", values: r.values, color: "--ndex-own" },
-    ...shown.flatMap((id, i) => {
-      const b = r.benchmarks.find((x) => x.id === id && x.measures);
-      return b ? [{ id: b.id, name: b.name, values: b.values, color: CHART_COLORS[i]! }] : [];
-    }),
-    { id: "invested", name: "Net money put in", values: r.invested, color: "--ndex-muted", dashed: true },
-  ].map((l) => ({ ...l, values: l.values.slice(begin) }));
-
-  const cells = (m: Measures, ahead: string | null) => [
-    dollars(m.finalValue), ahead ? signed(dollars(ahead)) : "–", pct(m.twr), pct(m.twrAnnual), pct(m.xirr),
-    <span key="d" title={`${m.drawdown.peak} to ${m.drawdown.trough}`}>{pct(m.drawdown.pct)}</span>, pct(m.volatility),
+    { id: "own", name: "Your portfolio", values: r.values.slice(begin), color: "--ndex-own" },
+    { id: "invested", name: "Net money put in", values: r.invested.slice(begin), color: "--ndex-muted", dashed: true },
   ];
+  const { own } = r;
   return (
-    <Section title="The same money elsewhere"
-      text={`What you would have on ${r.to} if every deposit, transfer and withdrawal since ${r.from} had gone into another portfolio on the same day. In Canadian dollars.`}>
-      <Grid head={["Portfolio", "Worth", "Compared with yours", "Time-weighted, in total", "Time-weighted, per year", "Money-weighted, per year", "Largest fall", "Volatility"]}
-        rows={[
-          [<strong key="n">Your portfolio, after fees</strong>, ...cells(r.own, null)],
-          ...r.benchmarks.map((b) => {
-            const on = shown.includes(b.id);
-            const name = (
-              <label key="n" className="flex items-center gap-2">
-                <Checkbox checked={on} disabled={!b.measures || (full && !on)} onCheckedChange={() => toggle(b.id)} aria-label={`Show ${b.name} on the chart`} />
-                {b.name}
-              </label>
-            );
-            return b.measures ? [name, ...cells(b.measures, b.ahead)] : [name, <span key="p" className="text-muted-foreground">{b.problem}</span>];
-          }),
-        ]} />
-      <p className="text-muted-foreground text-sm">
-        These portfolios are hypothetical, and most were picked knowing how markets turned out. They pay no commissions, advice fees or tax, and
-        most hold only stocks, so compare their falls and volatility with yours too. Tick up to three to see them on the chart.
-      </p>
+    <Section title="Your returns" text={`Your portfolio from ${r.from} to ${r.to}, after fees. In Canadian dollars. To compare it with other portfolios, use the Portfolio Comparison add-on.`}>
+      <Grid head={["Worth", "Time-weighted, in total", "Time-weighted, per year", "Money-weighted, per year", "Largest fall", "Volatility"]}
+        rows={[[
+          dollars(own.finalValue), pct(own.twr), pct(own.twrAnnual), pct(own.xirr),
+          <span key="d" title={`${own.drawdown.peak} to ${own.drawdown.trough}`}>{pct(own.drawdown.pct)}</span>, pct(own.volatility),
+        ]]} />
       {ranges.length > 1 && <div className="flex gap-2">
         {ranges.map(([name, n]) => (
           <Button key={name} size="sm" variant={months === n ? "default" : "outline"} aria-pressed={months === n} onClick={() => setMonths(n)}>{name}</Button>
         ))}
       </div>}
-      <LineChart dates={r.dates.slice(begin)} lines={lines} label="Value of your portfolio and the chosen benchmarks over time. The final values are in the table above." />
+      <LineChart dates={r.dates.slice(begin)} lines={lines} label="Value of your portfolio and the money you put in over time. The final value is in the table above." />
     </Section>
-  );
-}
-
-function Settings({ current, busy, onSave }: { current: BenchmarkSettings; busy: boolean; onSave: (change: SettingsChange) => void }) {
-  const [draft, setDraft] = useState(current);
-  const problem = settingsProblem(draft);
-  const ticker = (key: "equity" | "bond", label: string) => (
-    <label className="space-y-1 text-sm">
-      <span>{label}</span>
-      <Input value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value.trim().toUpperCase() })} />
-    </label>
-  );
-  return (
-    <Details title="Change the mix and the rebalancing">
-      <div className="space-y-1 text-sm">
-        <p>Bring portfolios with several holdings back to their target shares</p>
-        <div className="flex gap-2">
-          {(Object.keys(REBALANCING) as Rebalancing[]).map((k) => (
-            <Button key={k} size="sm" variant={draft.rebalancing === k ? "default" : "outline"} aria-pressed={draft.rebalancing === k}
-              onClick={() => setDraft({ ...draft, rebalancing: k })}>{REBALANCING[k]}</Button>
-          ))}
-        </div>
-      </div>
-      <div className="grid gap-4 md:grid-cols-3">
-        {ticker("equity", "Stocks in the mixed portfolio")}
-        {ticker("bond", "Bonds in the mixed portfolio")}
-        <label className="space-y-1 text-sm">
-          <span>Share of stocks, in percent</span>
-          <Input inputMode="decimal" value={draft.equityPct} onChange={(e) => setDraft({ ...draft, equityPct: e.target.value.trim() })} />
-        </label>
-      </div>
-      {problem && <p role="alert" className="text-destructive text-sm">{problem}.</p>}
-      <Button variant="outline" disabled={busy || problem !== null} onClick={() => onSave((now) => ({ ...now, rebalancing: draft.rebalancing, equity: draft.equity, bond: draft.bond, equityPct: draft.equityPct }))}>Save and recalculate</Button>
-    </Details>
   );
 }
 
@@ -191,7 +116,6 @@ const Method = ({ result: r }: { result: PerformanceResult }) => (
       <li>Only money or securities crossing the household boundary count as deposits and withdrawals. They count from the close of that day. Securities count at market value.</li>
       <li>"After fees" leaves fees and their sales tax in as a cost. "Before fees" adds them back on the day they were charged.</li>
       <li>NDEX calls its return time-weighted, but its figures match a monthly estimate (Modified Dietz) and not daily values.</li>
-      <li>Benchmarks reinvest dividends on the day they go ex-dividend, trade at each day's close, and use nothing from later days.</li>
       <li>Volatility is the yearly standard deviation of daily returns.</li>
     </ul>
   </Details>

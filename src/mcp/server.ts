@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import { version } from "../../package.json";
 import { readSnapshot, SNAPSHOT_NAME, type Snapshot } from "../analytics/snapshot";
-import { benchmarkComparison, investmentReturns, portfolioSummary, retirementProjection, WHAT_IF, type Changes } from "./tools";
+import { investmentReturns, portfolioSummary, retirementProjection, WHAT_IF, type Changes } from "./tools";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const PATTERN = /^ndex-analytics.*\.json$/;
@@ -49,12 +49,6 @@ export function createServer(path: string, clock = () => new Date()): McpServer 
     inputSchema: z.strictObject({ by: z.enum(["year", "quarter", "month", "rolling"]).default("year").describe("How to group returns. \"rolling\" gives 12-month returns") }),
     description: "Time-weighted and money-weighted returns, drawdown, volatility, yearly deposits, gains and fees, and how each figure compares with what the advisor's NDEX reports print.",
   }, ({ by }) => answer((s) => investmentReturns(s, by, clock())));
-
-  server.registerTool("benchmark_comparison", {
-    title: "Benchmark comparison", annotations,
-    inputSchema: z.strictObject({ includeHistory: z.boolean().default(false).describe("Also return the value of each at every month-end") }),
-    description: "What the same deposits and withdrawals would be worth in VFV, XIC, XEQT, half XEQT and half XIC, gold, a stock and bond mix, or the user's \"Boring TFSA\" portfolio (equal weights, or risk-balanced), or in portfolios the user entered, compared with the actual portfolio.",
-  }, ({ includeHistory }) => answer((s) => benchmarkComparison(s, includeHistory, clock())));
 
   const changes = z.strictObject(Object.fromEntries(Object.entries(WHAT_IF).map(([k, text]) =>
     [k, (k === "spendingMode" ? z.enum(["amount", "rate"]) : z.union([z.string().max(40), z.number()])).optional().describe(text)])));

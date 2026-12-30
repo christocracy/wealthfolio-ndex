@@ -73,9 +73,9 @@ describe("the analytics file", () => {
 });
 
 describe("the MCP server", () => {
-  it("offers four tools and marks every one read-only", async () => {
+  it("offers three tools and marks every one read-only", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["portfolio_summary", "investment_returns", "benchmark_comparison", "retirement_projection"]);
+    expect(tools.map((t) => t.name)).toEqual(["portfolio_summary", "investment_returns", "retirement_projection"]);
     for (const t of tools) expect(t.annotations, t.name).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
   });
 
@@ -86,10 +86,6 @@ describe("the MCP server", () => {
     });
     const returns = (await ask("investment_returns", { by: "month" })).data;
     expect(returns).toMatchObject({ measures: { twr: update.performance!.own.twr }, returnsAfterFees: { periods: update.performance!.returns.month } });
-    const benchmarks = (await ask("benchmark_comparison", { includeHistory: true })).data;
-    expect(benchmarks.benchmarks.map((b: { finalValueMinusActual: string }) => b.finalValueMinusActual)).toEqual(update.performance!.benchmarks.map((b) => b.ahead));
-    expect(benchmarks.monthEnds.actual.at(-1)).toBe(update.performance!.own.finalValue);
-    expect(benchmarks.notes.join()).toContain("hypothetical");
     const plan = (await ask("retirement_projection")).data;
     expect(plan.savedPlan).toMatchObject({ netWorthNow: update.retirement!.netWorth });
     expect(plan.savedPlan.scenarios.map((s: { affordableSpendingPerYear: string }) => s.affordableSpendingPerYear)).toEqual(update.retirement!.scenarios.map((s) => s.affordable));
@@ -97,7 +93,7 @@ describe("the MCP server", () => {
   });
 
   it("never tells anyone's birth month", async () => {
-    for (const name of ["portfolio_summary", "investment_returns", "benchmark_comparison", "retirement_projection"]) {
+    for (const name of ["portfolio_summary", "investment_returns", "retirement_projection"]) {
       const { text } = await ask(name);
       expect(text).not.toContain("birthMonth");
       expect(text).not.toContain(update.household!.plan.birthMonth);
@@ -144,7 +140,7 @@ describe("the MCP server", () => {
   it("writes nothing", async () => {
     const state = () => readdirSync(dir).map((f) => `${f} ${statSync(join(dir, f)).mtimeMs}`).join();
     const before = state();
-    for (const name of ["portfolio_summary", "investment_returns", "benchmark_comparison", "retirement_projection"]) await ask(name);
+    for (const name of ["portfolio_summary", "investment_returns", "retirement_projection"]) await ask(name);
     expect(state()).toBe(before);
     // The project's own code opens files for reading only and has no way out to the network.
     const sources = ["src/mcp/server.ts", "src/mcp/tools.ts", "src/analytics/snapshot.ts"].map((f) => readFileSync(join(root, f), "utf8")).join();

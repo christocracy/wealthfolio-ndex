@@ -171,7 +171,7 @@ export function ImporterPage({ host, visit }: { host: ImportHost & MonthlyHost; 
               {!busy && (!settled || outdated || changed) && (
                 <p className="text-sm">
                   {!settled ? "Prices and results can be updated once the unfinished import below is finished or undone."
-                    : outdated ? "Prices and results have not been updated since your last import." : "Your plan or the benchmarks changed since the last update."}
+                    : outdated ? "Prices and results have not been updated since your last import." : "Your plan changed since the last update."}
                 </p>
               )}
               <Button variant={settled && (outdated || changed) ? "default" : "outline"} disabled={busy || !settled} onClick={() => updateAll()}>{update ? "Update again" : "Update prices and results"}</Button>

@@ -23,7 +23,6 @@ export const WHAT_IF = {
 export type Changes = Partial<Record<keyof typeof WHAT_IF, string | number>>;
 
 const STALE_DAYS = 45;
-const HYPOTHETICAL = "Benchmarks are hypothetical and were chosen in hindsight. They receive the same deposits and withdrawals on the same days, reinvest dividends, and pay no commissions, advice fees or tax.";
 const NOT_TAX = "Taxes are flat rates chosen by the user, not a tax calculation. Projections assume steady returns and are not advice or a forecast.";
 
 /** Sent with every answer, so that a figure is never read without its date. */
@@ -64,15 +63,6 @@ export function investmentReturns(s: Snapshot, by: By, now: Date) {
       ...(by === "rolling" ? ["Each rolling figure covers the 12 months up to its period."] : []),
       ...(s.priceProblems ? [`Prices could not be confirmed against trades for ${s.priceProblems} of the securities, which can affect these figures. The add-on names them.`] : []),
     ],
-  };
-}
-
-export function benchmarkComparison(s: Snapshot, history: boolean, now: Date) {
-  return {
-    ...context(s, now), from: s.from, actual: s.performance.own, rebalancing: s.performance.rebalancing,
-    benchmarks: s.benchmarks.map(({ values, ahead, ...b }) => ({ ...b, finalValueMinusActual: ahead })),
-    ...(history ? { monthEnds: { dates: s.history.dates, actual: s.history.values, netMoneyIn: s.history.invested, benchmarks: s.benchmarks.map((b) => ({ name: b.name, values: b.values })) } } : {}),
-    notes: [HYPOTHETICAL],
   };
 }
 

@@ -20,8 +20,6 @@ export class FakeHost implements ImportHost, MonthlyHost {
   worth = new Map<string, { total: string; status?: string; base?: string }>();
   others: Record<string, unknown>[] = [];
   requests: string[] = [];
-  /** Ticker -> [date, close, dividend], as Yahoo Finance would send them. */
-  benchmarkPrices: Map<string, [string, number, number?][]> | Error = new Error("offline");
   /** What a price refresh brings, and how it ends. */
   onSync: () => "finished" | "failed" | "silent" = () => "finished";
   synced: string[][] = [];
@@ -161,23 +159,8 @@ export class FakeHost implements ImportHost, MonthlyHost {
   network = {
     request: async ({ url }: { url: string }) => {
       this.requests.push(url);
-      if (new URL(url).hostname === "query1.finance.yahoo.com") {
-        if (this.benchmarkPrices instanceof Error) throw this.benchmarkPrices;
-        const days = this.benchmarkPrices.get(decodeURIComponent(new URL(url).pathname.split("/").pop()!));
-        return days ? { status: 200, headers: {}, body: yahooChart(days) } : { status: 404, headers: {}, body: "" };
-      }
       if (this.bankOfCanada instanceof Error) throw this.bankOfCanada;
       return { status: 200, headers: {}, body: JSON.stringify({ observations: this.bankOfCanada.map(([d, v]) => ({ d, FXUSDCAD: { v } })) }) };
     },
   };
-}
-
-/** Leaves out Yahoo's adjusted prices, so that check is skipped unless a test adds them. */
-export function yahooChart(days: [string, number, number?][], adjclose?: number[]): string {
-  const seconds = (d: string) => Date.parse(`${d}T14:30:00Z`) / 1000;
-  return JSON.stringify({ chart: { error: null, result: [{
-    meta: { currency: "CAD", gmtoffset: -18000 }, timestamp: days.map(([d]) => seconds(d)),
-    events: { dividends: Object.fromEntries(days.flatMap(([d, , amount]) => (amount ? [[seconds(d), { amount, date: seconds(d) }]] : []))) },
-    indicators: { quote: [{ close: days.map(([, c]) => c) }], ...(adjclose ? { adjclose: [{ adjclose }] } : {}) },
-  }] } });
 }

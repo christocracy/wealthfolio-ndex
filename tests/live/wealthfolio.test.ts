@@ -68,15 +68,13 @@ describe.skipIf(!url)("a real Wealthfolio server", { timeout: 60_000 }, () => {
     expect(status.reports.length).toBe(3);
     if (!process.env.NDEX_LIVE_PRICES) return;
     expect(r.valuation!.months.filter((m) => m.status === "incomplete")).toEqual([]);
-    expect(r.performance!.benchmarks.map((b) => b.problem)).toEqual(r.performance!.benchmarks.map(() => null));
     expect(await listUpdates(host)).toEqual([r.record]);
     const { before, added, gain, now } = r.change!;
     expect(new Decimal(before).plus(added).plus(gain).toFixed(2)).toBe(now);
     // What an assistant could read names no account, number or security.
     const text = JSON.stringify(buildSnapshot(r));
     const accounts = await host.accounts.getAll();
-    const symbols = [...new Set((await host.activities.getAll()).map((x) => x.assetSymbol).filter(Boolean))].map((x) => `"${x}"`)
-      .filter((x) => !r.performance!.benchmarks.some((b) => b.weights.some((w) => `"${w.ticker}"` === x)));
+    const symbols = [...new Set((await host.activities.getAll()).map((x) => x.assetSymbol).filter(Boolean))].map((x) => `"${x}"`);
     const { householdId, householdName } = plan.activity!.report.header;
     const secrets = [...accounts.flatMap((x) => [x.id, x.name, x.accountNumber]), ...symbols, householdId, householdName].filter((x): x is string => Boolean(x));
     expect(secrets.length).toBeGreaterThan(accounts.length * 3);
@@ -119,7 +117,7 @@ describe.skipIf(!url)("a real Wealthfolio server", { timeout: 60_000 }, () => {
     for (const m of months) expect(Math.abs(Number(m.differencePct)), m.period).toBeLessThan(0.5);
   });
 
-  it.skipIf(!dir || !process.env.NDEX_LIVE_PRICES)("calculates returns that agree with NDEX and with Wealthfolio, and simulates every benchmark", async () => {
+  it.skipIf(!dir || !process.env.NDEX_LIVE_PRICES)("calculates returns that agree with NDEX and with Wealthfolio", async () => {
     const r = await calculatePerformance(host);
     console.log(r.periods.map((p) => `${p.label}: NDEX ${p.ndexAfterFees} own ${p.ownAfterFees}`).join("\n"));
     // NDEX's own formula has to give NDEX's figures, or the comparison means nothing.
@@ -129,7 +127,6 @@ describe.skipIf(!url)("a real Wealthfolio server", { timeout: 60_000 }, () => {
     const theirs = await host.ownReturns(r.from, r.to);
     expect(Math.abs(Number(r.own.xirr) - theirs.moneyWeighted)).toBeLessThan(0.25);
     expect(Math.abs(Number(r.own.twrAnnual) - theirs.timeWeighted)).toBeLessThan(0.25);
-    expect(r.benchmarks.map((b) => b.problem)).toEqual(r.benchmarks.map(() => null));
   });
 
   it("projects from Wealthfolio's own account values", async () => {

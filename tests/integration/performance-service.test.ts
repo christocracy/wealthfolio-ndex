@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { parseDocument } from "../../src/ingestion/parse-document";
-import { DEFAULT_SETTINGS } from "../../src/performance/benchmark";
 import { commitImport, planImport } from "../../src/persistence/import-service";
-import { calculatePerformance, gapWarning, saveSettings } from "../../src/persistence/performance-service";
+import { calculatePerformance, gapWarning } from "../../src/persistence/performance-service";
 import { FakeHost } from "../support/fake-host";
 import { activityPdf, performancePdf, type MonthSpec, type Row } from "../support/ndex-pdf";
 import { account, activity } from "../support/scenario";
 
-const TICKERS = ["VFV.TO", "XIC.TO", "XEQT.TO", "GLD", "XBB.TO", "XDG.TO", "XEI.TO", "BAM.TO", "BN.TO", "CSU.TO", "DOL.TO", "ENB.TO", "FTS.TO", "CNR.TO", "TD.TO"];
 const DATES = Array.from({ length: 59 }, (_, i) => new Date(Date.UTC(2030, 0, 1 + i)).toISOString().slice(0, 10));
 let host: FakeHost;
 
@@ -16,7 +14,6 @@ beforeEach(async () => {
   for (const [id, close] of [["CLF|CAD", 18], ["CLF|USD", 75], ["ZCS|CAD", 14], ["VCIT|USD", 82], ["XLB|USD", 50], ["EWL|USD", 45]] as const)
     host.priceTable.set(id, DATES.map((d) => [d, close] as const));
   host.bankOfCanada = DATES.map((d) => [d, "1.4000"]);
-  host.benchmarkPrices = new Map(TICKERS.map((t) => [t, ["2029-12-28", ...DATES].map((d): [string, number] => [d, 10])]));
   const documents = [
     await parseDocument("a.pdf", await activityPdf(activity())),
     await parseDocument("p.pdf", await performancePdf([["February 2030", "70,000", "0", "0", "0", "71,000", "1,000", "1.43%", "2.00%"]])),
@@ -43,9 +40,6 @@ describe("performance", () => {
     expect(r.values.at(-1)).toBe(r.own.finalValue);
     // Two months are too short for a yearly rate.
     expect(r.own).toMatchObject({ twrAnnual: null, xirr: null });
-    // A benchmark whose price never moves ends with exactly the money put in.
-    expect(r.benchmarks).toHaveLength(8);
-    for (const b of r.benchmarks) expect(b, b.name).toMatchObject({ problem: null, measures: { finalValue: r.invested.at(-1), twr: "0.00" } });
   });
 
   it("counts a deposit on the last weekend of a year in the year whose closing value holds it", async () => {
@@ -82,49 +76,12 @@ describe("performance", () => {
     await expect(calculatePerformance(host)).rejects.toThrow(/exchange rate for 2030-01-02\. .*not approved to contact the Bank of Canada/);
   });
 
-  it("changes no account or activity, and sends only dates and benchmark tickers", async () => {
+  it("changes no account or activity, and sends only dates", async () => {
     const before = JSON.stringify([host.rows, host.accountRows, [...host.kv]]);
     host.requests = [];
     await calculatePerformance(host);
     expect(JSON.stringify([host.rows, host.accountRows, [...host.kv]])).toBe(before);
-    expect(host.requests.filter((u) => u.includes("bankofcanada"))).toHaveLength(1);
-    expect(host.requests.filter((u) => u.includes("yahoo")).map((u) => decodeURIComponent(new URL(u).pathname.split("/").pop()!)).sort()).toEqual([...TICKERS].sort());
-  });
-
-  it("still shows your own returns when Yahoo Finance is not approved, after asking once", async () => {
-    host.benchmarkPrices = Object.assign(new Error("refused"), { code: "ADDON_HOST_NOT_APPROVED" });
-    host.requests = [];
-    const r = await calculatePerformance(host);
-    expect(r.own.finalValue).toMatch(/^\d+\.\d\d$/);
-    expect(new Set(r.benchmarks.map((b) => b.problem))).toEqual(new Set(["Not approved to contact Yahoo Finance"]));
-    expect(r.warnings).toEqual([expect.stringMatching(/cannot simulate the benchmarks. To approve it, open Settings/)]);
-    expect(host.requests.filter((u) => u.includes("yahoo"))).toHaveLength(1);
-  });
-
-  it("says so when Yahoo Finance cannot be reached", async () => {
-    host.benchmarkPrices = new Error("The operation could not be completed.");
-    const r = await calculatePerformance(host);
-    expect(r.own.finalValue).toMatch(/^\d+\.\d\d$/);
-    expect(new Set(r.benchmarks.map((b) => b.problem))).toEqual(new Set(["Yahoo Finance could not be reached"]));
-  });
-
-  it("loses only the benchmarks that use a ticker with no prices", async () => {
-    (host.benchmarkPrices as Map<string, never>).delete("DOL.TO");
-    const r = await calculatePerformance(host);
-    expect(r.benchmarks.filter((b) => b.problem).map((b) => [b.id, b.problem])).toEqual(["boring", "boring-risk"].map((id) => [id, "Yahoo Finance answered 404 for DOL.TO"]));
-  });
-
-  it("remembers the benchmark settings, and refuses ones it cannot use", async () => {
-    (host.benchmarkPrices as Map<string, [string, number][]>).set("VEQT.TO", DATES.map((d) => [d, 5]));
-    await saveSettings(host, { ...DEFAULT_SETTINGS, equity: "VEQT.TO", equityPct: "80", rebalancing: "quarterly" });
-    const r = await calculatePerformance(host);
-    expect(r.settings).toMatchObject({ equity: "VEQT.TO", rebalancing: "quarterly" });
-    expect(r.benchmarks.find((b) => b.id === "balanced")).toMatchObject({ name: "80/20 stocks and bonds", problem: null });
-    const own = { id: "mine-1", name: "Old advisor", weights: [{ ticker: "GLD", pct: "40" }, { ticker: "XIC.TO", pct: "60" }] };
-    await saveSettings(host, { ...DEFAULT_SETTINGS, portfolios: [own] });
-    expect((await calculatePerformance(host)).benchmarks.at(-1)).toMatchObject({ ...own, problem: null, measures: { twr: "0.00" } });
-    await expect(saveSettings(host, { ...DEFAULT_SETTINGS, portfolios: [{ ...own, weights: own.weights.slice(1) }] })).rejects.toThrow(/add up to 60/);
-    await expect(saveSettings(host, { ...DEFAULT_SETTINGS, equityPct: "120" })).rejects.toThrow(/between 0 and 100/);
+    expect(host.requests.map((u) => new URL(u).hostname)).toEqual(["www.bankofcanada.ca"]);
   });
 
   it("applies a split once, also when each account got whole units and some cash", async () => {

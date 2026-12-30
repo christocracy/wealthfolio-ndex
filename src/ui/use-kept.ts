@@ -22,7 +22,7 @@ export function useKept<T>(name: string, initial: T): [T, (value: T) => void] {
   return [useSyncExternalStore(subscribe, () => values.get(name) as T), (next) => keep(name, next)];
 }
 
-/** Your plan or the benchmarks changed, so the last update no longer shows the current results and must not be saved for an assistant. */
+/** Your plan changed, so the last update no longer shows the current results and must not be saved for an assistant. */
 export function outdateUpdate(): void {
   if (!values.get("update")) return;
   keep("update", null);

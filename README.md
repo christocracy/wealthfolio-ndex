@@ -1,18 +1,16 @@
 # NDEX Importer for Wealthfolio
 
-Imports PDF reports from NDEX Systems (f-engine) into [Wealthfolio](https://wealthfolio.app) each month, checks them against the balances NDEX prints, rebuilds month-end values from market prices, calculates your returns, compares your portfolio with simulated benchmarks, and projects your retirement. Imports can be undone. An AI assistant can read the results, if you set that up.
+Imports PDF reports from NDEX Systems (f-engine) into [Wealthfolio](https://wealthfolio.app) each month, checks them against the balances NDEX prints, rebuilds month-end values from market prices, calculates your returns, and projects your retirement. Imports can be undone. An AI assistant can read the results, if you set that up.
 
 It reads the Client Activity Report, the Household Monthly Rate of Return Report, the position report, the Rate of Return (ROR) summary, and the Realized and Unrealized Gain and Loss Reports. **NDEX can put them all in one PDF,** in any order. A report that the add-on cannot read, such as Charges and Compensation, is named and left out. The PDFs are read inside the add-on and never leave your computer.
 
 ## What goes online
 
 - **Wealthfolio** looks up prices, so it sends your tickers (not amounts) to its price providers. It also asks wealthfolio.app for updates. When you open Settings, then Add-ons, that includes the name and version of each add-on you installed.
-- **The add-on** contacts two hosts, each only after you approve it:
-  - `www.bankofcanada.ca` for USD/CAD rates. It sends a date range.
-  - `query1.finance.yahoo.com` for benchmark prices and dividends. It sends benchmark tickers and a date range, never your holdings.
+- **The add-on** contacts one host, and only after you approve it: `www.bankofcanada.ca` for USD/CAD rates. It sends a date range.
 - **An AI assistant,** only if you connect one, sends whatever it reads to the company that runs it. See [Ask an AI assistant](#ask-an-ai-assistant).
 
-You approve the two hosts when you install the add-on. To change that later, open Settings, then Add-ons, point at NDEX Importer and choose the eye icon (**View permissions**). Tick or untick them and save. Installing a new version clears the approvals, so tick them again.
+You approve the host when you install the add-on. To change that later, open Settings, then Add-ons, point at NDEX Importer and choose the eye icon (**View permissions**). Tick or untick it and save. Installing a new version clears the approval, so tick it again.
 
 ## Build and install
 
@@ -47,7 +45,7 @@ To run Wealthfolio in Docker, follow its own `compose.yml`, which requires a sec
 3. Read the preview. The import stays disabled while a figure disagrees. Two things do not stop it: a check that was left out, which starts with "Not checked", and a difference from the two optional reports.
 4. Import, and keep the window open until the results appear. The add-on reads everything back and compares it with NDEX again.
 
-The rest runs by itself. It refreshes prices, compares month-ends with NDEX, recalculates returns and benchmarks, and updates the retirement plan. You see what changed since the last update, split into money added and gains. Each step shows whether it finished or needs a look. The first time, older months may need a look, the change is counted from the month-end before, and the retirement plan is skipped until you have filled it in. A step that fails does not undo the import: fix the cause, then update again.
+The rest runs by itself. It refreshes prices, compares month-ends with NDEX, recalculates returns, and updates the retirement plan. You see what changed since the last update, split into money added and gains. Each step shows whether it finished or needs a look. The first time, older months may need a look, the change is counted from the month-end before, and the retirement plan is skipped until you have filled it in. A step that fails does not undo the import: fix the cause, then update again.
 
 If Wealthfolio already holds data, back it up before the first import. **After the first import, leave it open and online for a few more minutes.** It then looks up each security's asset class, sector and region, and does that only once. If it is interrupted, choose **Add classifications** on the security's page. Then make a backup: open Settings, then Backup & export, and choose **Back up now**. Wealthfolio makes none by itself.
 
@@ -100,12 +98,13 @@ For each month, it values the holdings at that day's closing prices and shows th
 
 Open **NDEX Performance** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
 
-- **The same money elsewhere** shows what you would have if every deposit, transfer and withdrawal had gone into another portfolio on the same day: VFV, XIC, XEQT, half XEQT and half XIC, gold (GLD), a 60/40 mix of stocks and bonds, or the "Boring TFSA" of eight Canadian stocks and two dividend funds (XDG and XEI). The Boring TFSA appears twice: with 10% in each holding, and risk-balanced, with less in the holdings that move most. You can change the mix of stocks and bonds and how often portfolios are rebalanced.
-- **What is in each portfolio** lists the securities and shares of every comparison. You can add, copy, edit and delete portfolios of your own there, such as what you held with a previous advisor.
+- **Your returns** shows what your portfolio is worth, its returns after fees, its largest fall and its volatility, and a chart beside the money you put in.
 - **Checked against NDEX** puts NDEX's printed returns beside the calculated ones.
 - **Money in, money out and fees** covers each year, with fees by kind.
 
-Fix any prices the page flags first, because they affect your returns. The benchmarks are hypothetical, chosen in hindsight, and pay no commissions, advice fees or tax. The page lists its methods under **How these figures are calculated**; the reasons are in [Architecture](docs/architecture.md#how-returns-are-calculated).
+To see what the same money would have done in other portfolios, use the separate **Portfolio Comparison** add-on. Its figures for your own portfolio can differ a little, because it uses Wealthfolio's exchange rates.
+
+Fix any prices the page flags first, because they affect your returns. The page lists its methods under **How these figures are calculated**; the reasons are in [Architecture](docs/architecture.md#how-returns-are-calculated).
 
 ## Retirement
 
@@ -137,7 +136,7 @@ Two servers let an assistant such as Claude read your finances over MCP. Neither
 | Server | Answers questions about |
 | --- | --- |
 | Wealthfolio's own | Accounts, holdings, activities, income, net worth |
-| `ndex-mcp.mjs`, from this project | Returns checked against NDEX, fees, simulated benchmarks, the retirement plan and what-if questions |
+| `ndex-mcp.mjs`, from this project | Returns checked against NDEX, fees, the retirement plan and what-if questions |
 
 ### The add-on's analytics
 
@@ -153,7 +152,7 @@ This works in the folder where you run it. Add `--scope user` after `add` to use
 
 The server reads the newest file for every question, and every answer says which date it is for.
 
-It has four tools: `portfolio_summary`, `investment_returns`, `benchmark_comparison` and `retirement_projection`. The last one can try other assumptions, such as an earlier retirement, without saving them. Answers never include birth months.
+It has three tools: `portfolio_summary`, `investment_returns` and `retirement_projection`. The last one can try other assumptions, such as an earlier retirement, without saving them. Answers never include birth months.
 
 ### Wealthfolio's own server
 
@@ -196,7 +195,7 @@ NDEX_LIVE_URL=http://127.0.0.1:8088 NDEX_LIVE_REPORTS=data/sample pnpm vitest ru
 
 For a server without internet access, add `NDEX_LIVE_US_MIC=XNYS`. The test then supplies an exchange rate and a US listing, which the server cannot look up.
 
-To check every month-end and return as well, use real reports and add `NDEX_LIVE_PRICES=1`. The server then looks up your tickers online. The test asks the Bank of Canada for rates and Yahoo Finance for benchmark prices.
+To check every month-end and return as well, use real reports and add `NDEX_LIVE_PRICES=1`. The server then looks up your tickers online. The test asks the Bank of Canada for rates.
 
 ## Private data
 
