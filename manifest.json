@@ -1,7 +1,7 @@
 {
   "id": "ndex-importer",
   "name": "NDEX Importer",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Imports NDEX Systems PDF reports each month, reconciles them to the cent, checks returns, compares simulated benchmarks, and projects your retirement.",
   "author": "Local",
   "main": "dist/addon.js",

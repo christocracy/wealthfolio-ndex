@@ -30,7 +30,7 @@ In Wealthfolio:
 
 1. The first time you open it, choose your region first, then check that the currency is CAD. The region can change it, and the retirement page needs CAD.
 2. Open Settings, then Add-ons, and choose **Install from file**. It is a plus icon once you have another add-on.
-3. Pick `dist/ndex-importer-0.5.5.zip`, tick both boxes under **Network hosts**, and choose **Approve & install**. Wealthfolio warns about extensive access, because the add-on reads and writes your accounts.
+3. Pick `dist/ndex-importer-0.5.6.zip`, tick both boxes under **Network hosts**, and choose **Approve & install**. Wealthfolio warns about extensive access, because the add-on reads and writes your accounts.
 
 To update, install the new zip over the old version. **Do not remove the add-on first.** That deletes its import history, so earlier imports can no longer be undone, and your retirement plan.
 
@@ -101,6 +101,7 @@ For each month, it values the holdings at that day's closing prices and shows th
 Open **NDEX Performance** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
 
 - **The same money elsewhere** shows what you would have if every deposit, transfer and withdrawal had gone into another portfolio on the same day: VFV, XIC, XEQT, half XEQT and half XIC, gold (GLD), a 60/40 mix of stocks and bonds, or the "Boring TFSA" of eight Canadian stocks and two dividend funds (XDG and XEI). The Boring TFSA appears twice: with 10% in each holding, and risk-balanced, with less in the holdings that move most. You can change the mix of stocks and bonds and how often portfolios are rebalanced.
+- **What is in each portfolio** lists the securities and shares of every comparison. You can add, copy, edit and delete portfolios of your own there, such as what you held with a previous advisor.
 - **Checked against NDEX** puts NDEX's printed returns beside the calculated ones.
 - **Money in, money out and fees** covers each year, with fees by kind.
 

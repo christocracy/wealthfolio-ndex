@@ -68,6 +68,8 @@ export interface PerformanceResult {
   months: MonthComparison[];
   periods: PeriodComparison[];
   benchmarks: BenchmarkResult[];
+  /** Ticker -> name, for the benchmark securities that Yahoo named. */
+  securities: Record<string, string>;
   settings: BenchmarkSettings;
   priceProblems: PriceCheck[];
   gaps: PriceGap[];
@@ -103,6 +105,7 @@ export async function calculatePerformance(host: PerformanceHost, progress: Prog
   const through = priced < input.coveredTo ? priced : input.coveredTo;
 
   const own = measure(days, flows);
+  const simulated = await runBenchmarks(host, days, flows, input.rates, settings, warnings, progress);
   const returns = dayReturns(days);
   const list = (m: Map<string, Decimal>) => [...m].map(([period, f]) => ({ period, pct: percent(f) }));
   const averageValue = days.reduce((s, d) => s.plus(d.value), new Decimal(0)).div(days.length);
@@ -119,7 +122,7 @@ export async function calculatePerformance(host: PerformanceHost, progress: Prog
     returns: { month: list(linkBy(returns, "month")), quarter: list(linkBy(returns, "quarter")), year: list(linkBy(returns, "year")), rolling: list(rollingYears(returns)) },
     months: compareMonths(history, reports.months, through),
     periods: reports.returns ? comparePeriods(history, reports.months, reports.returns, through) : [],
-    benchmarks: await runBenchmarks(host, days, flows, input.rates, settings, warnings, progress),
+    ...simulated,
     settings, warnings, gaps: history.gaps, priceProblems: priceChecks.filter((p) => p.status !== "agrees"),
   };
 }
@@ -183,7 +186,7 @@ function summarizeYears(days: Day[], flows: ExternalFlow[], fees: Fee[]): YearSu
 
 async function runBenchmarks(
   host: PerformanceHost, days: Day[], flows: ExternalFlow[], rates: Parameters<typeof simulate>[3], settings: BenchmarkSettings, warnings: string[], progress: Progress,
-): Promise<BenchmarkResult[]> {
+): Promise<Pick<PerformanceResult, "benchmarks" | "securities">> {
   const [first, last] = [days[0]!, days[days.length - 1]!];
   const wanted = benchmarks(settings);
   const tickers = [...new Set(wanted.flatMap((b) => b.weights.map((w) => w.ticker)))];
@@ -215,7 +218,8 @@ async function runBenchmarks(
       }
     }
   }
-  return wanted.map((b): BenchmarkResult => {
+  const securities = Object.fromEntries([...assets.values()].flatMap((a) => (a.name ? [[a.ticker, a.name]] : [])));
+  return { securities, benchmarks: wanted.map((b): BenchmarkResult => {
     try {
       const failed = b.weights.map((w) => problems.get(w.ticker)).find(Boolean);
       if (failed) throw new Error(failed);
@@ -228,5 +232,5 @@ async function runBenchmarks(
     } catch (e) {
       return { ...b, measures: null, ahead: null, values: [], problem: e instanceof Error ? e.message : String(e) };
     }
-  });
+  }) };
 }

@@ -1,12 +1,12 @@
 import Decimal from "decimal.js";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, benchmarks, settingsProblem, simulate, type Benchmark } from "../../src/performance/benchmark";
+import { DEFAULT_SETTINGS, benchmarks, readHoldings, settingsProblem, simulate, type Benchmark } from "../../src/performance/benchmark";
 import { pricesUrl, readAssetHistory, type AssetHistory } from "../../src/performance/total-return";
 import { yahooChart } from "../support/fake-host";
 
 const D = (n: Decimal.Value) => new Decimal(n);
 const asset = (ticker: string, days: [string, number, number?][], currency = "CAD"): [string, AssetHistory] =>
-  [ticker, { ticker, currency, days: days.map(([date, close, dividend = 0]) => ({ date, close: D(close), dividend: D(dividend) })) }];
+  [ticker, { ticker, name: null, currency, days: days.map(([date, close, dividend = 0]) => ({ date, close: D(close), dividend: D(dividend) })) }];
 const rates = { base: "CAD", source: "test", rates: new Map([["USD", [{ date: "2030-01-01", rate: "1.4" }, { date: "2030-01-03", rate: "1.5" }]]]) };
 const one: Benchmark = { id: "a", name: "A", weights: [{ ticker: "A", pct: "100" }] };
 const two: Benchmark = { id: "ab", name: "AB", weights: [{ ticker: "A", pct: "60" }, { ticker: "B", pct: "40" }] };
@@ -64,6 +64,23 @@ describe("benchmark settings", () => {
   it("keeps the XEQT and XIC mix apart from the mix in the settings", () => {
     const mix = benchmarks({ ...DEFAULT_SETTINGS, equity: "VFV.TO", equityPct: "80" }).find((b) => b.id === "global-canada")!;
     expect(mix.weights).toEqual([{ ticker: "XEQT.TO", pct: "50" }, { ticker: "XIC.TO", pct: "50" }]);
+  });
+  it("reads holdings however they are typed", () => {
+    expect(readHoldings("xeqt.to 60.5\n\n  GLD, 39.5%\n")).toEqual([{ ticker: "XEQT.TO", pct: "60.5" }, { ticker: "GLD", pct: "39.5" }]);
+  });
+  it("says what is wrong with holdings", () => {
+    for (const [text, reason] of [["", /at least one/], ["GLD", /each line/], ["GLD 0", /each line/], ["GLD 50 50", /each line/], ["../x 100", /each line/], ["GLD 50\nGLD 50", /twice/], ["GLD 60\nXIC.TO 39.9", /add up to 99.9/]] as const)
+      expect(() => readHoldings(text), text).toThrow(reason);
+  });
+  it("adds the user's own portfolios, each with a name of its own", () => {
+    const own: Benchmark = { id: "mine-1", name: "Old advisor", weights: readHoldings("GLD 100") };
+    const problem = (...portfolios: Benchmark[]) => settingsProblem({ ...DEFAULT_SETTINGS, portfolios });
+    expect(benchmarks({ ...DEFAULT_SETTINGS, portfolios: [own] }).at(-1)).toEqual(own);
+    expect(problem(own)).toBeNull();
+    expect(problem({ ...own, name: " " })).toMatch(/name of up to 60/);
+    expect(problem(own, { ...own, id: "mine-2", name: "old advisor " })).toMatch(/no other portfolio/);
+    expect(problem({ ...own, name: "Boring TFSA" })).toMatch(/no other portfolio/);
+    expect(problem({ ...own, weights: [{ ticker: "GLD", pct: "90" }] })).toMatch(/add up to 90/);
   });
   it("rejects tickers and shares that cannot be used", () => {
     expect(settingsProblem(DEFAULT_SETTINGS)).toBeNull();

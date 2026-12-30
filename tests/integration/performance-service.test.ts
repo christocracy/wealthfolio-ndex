@@ -120,6 +120,10 @@ describe("performance", () => {
     const r = await calculatePerformance(host);
     expect(r.settings).toMatchObject({ equity: "VEQT.TO", rebalancing: "quarterly" });
     expect(r.benchmarks.find((b) => b.id === "balanced")).toMatchObject({ name: "80/20 stocks and bonds", problem: null });
+    const own = { id: "mine-1", name: "Old advisor", weights: [{ ticker: "GLD", pct: "40" }, { ticker: "XIC.TO", pct: "60" }] };
+    await saveSettings(host, { ...DEFAULT_SETTINGS, portfolios: [own] });
+    expect((await calculatePerformance(host)).benchmarks.at(-1)).toMatchObject({ ...own, problem: null, measures: { twr: "0.00" } });
+    await expect(saveSettings(host, { ...DEFAULT_SETTINGS, portfolios: [{ ...own, weights: own.weights.slice(1) }] })).rejects.toThrow(/add up to 60/);
     await expect(saveSettings(host, { ...DEFAULT_SETTINGS, equityPct: "120" })).rejects.toThrow(/between 0 and 100/);
   });
 

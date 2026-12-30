@@ -7,19 +7,21 @@ import { settingsProblem, type BenchmarkSettings, type Rebalancing } from "../pe
 import { dollars, figure, pct, signed } from "./format";
 import { Details, Grid, Section } from "./layout";
 import { CHART_COLORS, LineChart, type Line } from "./line-chart";
+import { Portfolios, type SettingsChange } from "./portfolios";
 import { PriceProblems } from "./valuation-view";
 
 const REBALANCING: Record<Rebalancing, string> = { none: "Never", annual: "Every year", quarterly: "Every quarter" };
 const RANGES = [["6 months", 6], ["1 year", 12], ["All", 0]] as const;
 
 export function PerformanceView({ result: r, busy, onSettings }: {
-  result: PerformanceResult; busy: boolean; onSettings: (s: BenchmarkSettings) => void;
+  result: PerformanceResult; busy: boolean; onSettings: (change: SettingsChange) => void;
 }) {
   return (
     <>
       {[...r.warnings, ...gapWarning(r.gaps)].map((w) => <Alert key={w}><AlertDescription>{w}.</AlertDescription></Alert>)}
       {r.priceProblems.length > 0 && <PriceProblems checks={r.priceProblems} />}
       <Benchmarks result={r} />
+      <Portfolios result={r} busy={busy} onChange={onSettings} />
       <Settings current={r.settings} busy={busy} onSave={onSettings} />
       <NdexCheck result={r} />
       <Fees result={r} />
@@ -37,14 +39,14 @@ export function PerformanceView({ result: r, busy, onSettings }: {
 
 function Benchmarks({ result: r }: { result: PerformanceResult }) {
   // A benchmark keeps its colour while others come and go.
-  const [shown, setShown] = useState<(string | null)[]>(() => ["sp500", "balanced", "boring"].map((id) =>
-    r.benchmarks.some((b) => b.id === id && b.measures) ? id : null));
+  const [picked, setShown] = useState<(string | null)[]>(["sp500", "balanced", "boring"]);
+  // One that was deleted, or has no figures, must not take up a place.
+  const shown = picked.map((id) => (r.benchmarks.some((b) => b.id === id && b.measures) ? id : null));
   const [months, setMonths] = useState(0);
-  const toggle = (id: string) => setShown((now) => {
-    if (now.includes(id)) return now.map((x) => (x === id ? null : x));
-    const free = now.indexOf(null);
-    return free < 0 ? now : now.map((x, i) => (i === free ? id : x));
-  });
+  const toggle = (id: string) => {
+    const free = shown.indexOf(null);
+    setShown(shown.includes(id) ? shown.map((x) => (x === id ? null : x)) : shown.map((x, i) => (i === free ? id : x)));
+  };
   const full = !shown.includes(null);
 
   const firstDay = (n: number) => {
@@ -86,7 +88,7 @@ function Benchmarks({ result: r }: { result: PerformanceResult }) {
           }),
         ]} />
       <p className="text-muted-foreground text-sm">
-        These portfolios are hypothetical and were picked knowing how markets turned out. They pay no commissions, advice fees or tax, and
+        These portfolios are hypothetical, and most were picked knowing how markets turned out. They pay no commissions, advice fees or tax, and
         most hold only stocks, so compare their falls and volatility with yours too. Tick up to three to see them on the chart.
       </p>
       {ranges.length > 1 && <div className="flex gap-2">
@@ -99,7 +101,7 @@ function Benchmarks({ result: r }: { result: PerformanceResult }) {
   );
 }
 
-function Settings({ current, busy, onSave }: { current: BenchmarkSettings; busy: boolean; onSave: (s: BenchmarkSettings) => void }) {
+function Settings({ current, busy, onSave }: { current: BenchmarkSettings; busy: boolean; onSave: (change: SettingsChange) => void }) {
   const [draft, setDraft] = useState(current);
   const problem = settingsProblem(draft);
   const ticker = (key: "equity" | "bond", label: string) => (
@@ -109,7 +111,7 @@ function Settings({ current, busy, onSave }: { current: BenchmarkSettings; busy:
     </label>
   );
   return (
-    <Details title="Change the benchmarks">
+    <Details title="Change the mix and the rebalancing">
       <div className="space-y-1 text-sm">
         <p>Bring portfolios with several holdings back to their target shares</p>
         <div className="flex gap-2">
@@ -128,7 +130,7 @@ function Settings({ current, busy, onSave }: { current: BenchmarkSettings; busy:
         </label>
       </div>
       {problem && <p role="alert" className="text-destructive text-sm">{problem}.</p>}
-      <Button variant="outline" disabled={busy || problem !== null} onClick={() => onSave(draft)}>Save and recalculate</Button>
+      <Button variant="outline" disabled={busy || problem !== null} onClick={() => onSave((now) => ({ ...now, rebalancing: draft.rebalancing, equity: draft.equity, bond: draft.bond, equityPct: draft.equityPct }))}>Save and recalculate</Button>
     </Details>
   );
 }

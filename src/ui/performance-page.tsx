@@ -1,7 +1,7 @@
 import { Alert, AlertDescription, AlertTitle, Button, Page, PageContent, PageHeader } from "@wealthfolio/ui";
-import { calculatePerformance, saveSettings, type PerformanceHost, type PerformanceResult } from "../persistence/performance-service";
-import type { BenchmarkSettings } from "../performance/benchmark";
+import { calculatePerformance, readSettings, saveSettings, type PerformanceHost, type PerformanceResult } from "../persistence/performance-service";
 import { PerformanceView } from "./performance-view";
+import type { SettingsChange } from "./portfolios";
 import { keep, outdateUpdate, useKept } from "./use-kept";
 
 interface Shown { result: PerformanceResult; at: string }
@@ -16,12 +16,12 @@ export function PerformancePage({ host }: { host: PerformanceHost }) {
   const [step, setStep] = useKept<string | null>("step", null);
   const [problem, setProblem] = useKept<string | null>("performance-problem", null);
 
-  const calculate = async (settings?: BenchmarkSettings) => {
+  const calculate = async (change?: SettingsChange) => {
     setProblem(null);
     setStep("Starting");
     try {
-      if (settings) {
-        await saveSettings(host, settings);
+      if (change) {
+        await saveSettings(host, change(await readSettings(host)));
         outdateUpdate();
       }
       showPerformance(await calculatePerformance(host, setStep));

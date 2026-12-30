@@ -18,9 +18,13 @@ export interface BenchmarkSettings {
   equity: string;
   bond: string;
   equityPct: string;
+  /** The user's own, entered on the page. They can be what was really held, so they never belong in this code. */
+  portfolios: Benchmark[];
 }
 
-export const DEFAULT_SETTINGS: BenchmarkSettings = { rebalancing: "annual", equity: "XEQT.TO", bond: "XBB.TO", equityPct: "60" };
+export const DEFAULT_SETTINGS: BenchmarkSettings = { rebalancing: "annual", equity: "XEQT.TO", bond: "XBB.TO", equityPct: "60", portfolios: [] };
+
+const TICKER = /^[A-Z0-9][A-Z0-9.=^-]{0,14}$/;
 
 const BORING = ["XDG.TO", "XEI.TO", "BAM.TO", "BN.TO", "CSU.TO", "DOL.TO", "ENB.TO", "FTS.TO", "CNR.TO", "TD.TO"];
 
@@ -31,6 +35,26 @@ const BORING = ["XDG.TO", "XEI.TO", "BAM.TO", "BN.TO", "CSU.TO", "DOL.TO", "ENB.
 const BORING_RISK_BALANCED: Record<string, string> = {
   "XDG.TO": "14", "XEI.TO": "13", "BAM.TO": "6", "BN.TO": "6", "CSU.TO": "7", "DOL.TO": "10", "ENB.TO": "11", "FTS.TO": "14", "CNR.TO": "10", "TD.TO": "9",
 };
+
+/** Reads "TICKER percent" lines. Throws, in words, at the first thing that cannot be used. */
+export function readHoldings(text: string): Benchmark["weights"] {
+  const weights = text.split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
+    const [ticker = "", pct = "", ...rest] = line.toUpperCase().replace(/%$/, "").trim().split(/[\s,;:]+/);
+    if (rest.length || !TICKER.test(ticker) || !/^\d{1,3}(\.\d+)?$/.test(pct) || Number(pct) <= 0)
+      throw new Error(`Write a ticker and its percentage on each line, such as XEQT.TO 60, instead of "${line.slice(0, 40)}"`);
+    return { ticker, pct };
+  });
+  checkWeights(weights);
+  return weights;
+}
+
+function checkWeights(weights: Benchmark["weights"]): void {
+  if (!weights.length) throw new Error("Enter at least one holding");
+  const twice = weights.find((w, i) => weights.findIndex((x) => x.ticker === w.ticker) < i);
+  if (twice) throw new Error(`${twice.ticker} is listed twice`);
+  const total = weights.reduce((s, w) => s.plus(w.pct), new Decimal(0));
+  if (!total.eq(100)) throw new Error(`The percentages add up to ${total.toFixed()}, not 100`);
+}
 
 export function benchmarks(s: BenchmarkSettings): Benchmark[] {
   const single = (id: string, name: string, ticker: string): Benchmark => ({ id, name, weights: [{ ticker, pct: "100" }] });
@@ -47,14 +71,23 @@ export function benchmarks(s: BenchmarkSettings): Benchmark[] {
     },
     { id: "boring", name: "Boring TFSA", weights: BORING.map((ticker) => ({ ticker, pct: "10" })) },
     { id: "boring-risk", name: "Boring TFSA, risk-balanced", weights: BORING.map((ticker) => ({ ticker, pct: BORING_RISK_BALANCED[ticker]! })) },
+    ...s.portfolios,
   ];
 }
 
 /** In words when the settings cannot be used, otherwise null. */
 export function settingsProblem(s: BenchmarkSettings): string | null {
-  if (![s.equity, s.bond].every((t) => /^[A-Z0-9][A-Z0-9.=^-]{0,14}$/.test(t))) return "Enter tickers as Yahoo Finance writes them, such as XEQT.TO";
+  if (![s.equity, s.bond].every((t) => TICKER.test(t))) return "Enter tickers as Yahoo Finance writes them, such as XEQT.TO";
   if (s.equity === s.bond) return "Choose two different tickers";
   if (!/^\d{1,2}(\.\d+)?$/.test(s.equityPct) || Number(s.equityPct) <= 0) return "Enter a share of stocks between 0 and 100";
+  if (s.portfolios.some((p) => !p.name.trim() || p.name.length > 60)) return "Give the portfolio a name of up to 60 characters";
+  const names = benchmarks(s).map((b) => b.name.trim().toLowerCase());
+  if (new Set(names).size < names.length) return "Choose a name that no other portfolio has";
+  try {
+    s.portfolios.forEach((p) => checkWeights(p.weights));
+  } catch (e) {
+    return (e as Error).message;
+  }
   return null;
 }
 

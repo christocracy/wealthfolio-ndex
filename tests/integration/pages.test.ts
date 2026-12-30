@@ -1,6 +1,7 @@
 /** The three pages as you use them: switching between them, and what each still shows afterwards. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listUpdates } from "../../src/persistence/monthly-service";
+import { readSettings } from "../../src/persistence/performance-service";
 import { dyingHost, leaveUnfinished } from "../support/cut-off";
 import type { FakeHost } from "../support/fake-host";
 import { emptyHost, household, importReports, NOW } from "../support/monthly";
@@ -78,6 +79,47 @@ describe("work that goes on while another page is open", () => {
     await app.until(() => app.text().includes(RETURNS));
     expect(await listUpdates(host)).toHaveLength(1);
   });
+});
+
+it("shows what is in each portfolio, and adds, edits, copies and deletes your own", async () => {
+  const { host, app } = await updated();
+  await app.open("ndex-performance");
+  expect(app.text()).toContain("Boring TFSA (10 holdings)");
+  expect(app.button("Edit")).toBeUndefined();
+  const stored = async () => (await readSettings(host)).portfolios.map((p) => [p.name, p.weights.map((w) => `${w.ticker} ${w.pct}`).join()]);
+
+  await app.press("Add a portfolio");
+  expect(app.active("Save portfolio")).toBe(false);
+  app.type("Portfolio name", "Old advisor");
+  app.type("Portfolio holdings", "GLD 40\nXIC.TO 50");
+  await app.until(() => app.text().includes("The percentages add up to 90, not 100."));
+  expect(app.active("Save portfolio")).toBe(false);
+  // What was typed survives a look at another page.
+  await app.open("ndex-importer");
+  await app.open("ndex-performance");
+  app.type("Portfolio holdings", "GLD 40\nXIC.TO 60");
+  await app.press("Save portfolio");
+  await app.until(() => app.text().includes("Old advisor (2 holdings)") && app.active("Calculate again"));
+  expect(await stored()).toEqual([["Old advisor", "GLD 40,XIC.TO 60"]]);
+
+  await app.press("Edit");
+  app.type("Portfolio holdings", "GLD 100");
+  await app.press("Save portfolio");
+  await app.until(() => app.text().includes("Old advisor (1 holding)") && app.active("Calculate again"));
+  // The other settings must not bring back an older list, nor the list older settings.
+  await app.press("Every quarter");
+  await app.press("Save and recalculate");
+  await app.until(() => app.active("Calculate again"));
+  expect(await stored()).toEqual([["Old advisor", "GLD 100"]]);
+
+  await app.press("Copy");
+  await app.press("Save portfolio");
+  await app.until(() => app.text().includes("S&P 500 (VFV), copy (1 holding)") && app.active("Calculate again"));
+  await app.press("Delete");
+  await app.press("Delete portfolio");
+  await app.until(() => !app.text().includes("Old advisor") && app.active("Calculate again"));
+  expect(await stored()).toEqual([["S&P 500 (VFV), copy", "VFV.TO 100"]]);
+  expect((await readSettings(host)).rebalancing).toBe("quarterly");
 });
 
 it("opens each page at its top, but leaves one where you were when you come back to it", async () => {

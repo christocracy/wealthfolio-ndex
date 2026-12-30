@@ -16,6 +16,7 @@ export const plainUi = () => ({
   Card: box("div"), CardContent: box("div"),
   Input: ({ value, onChange, onBlur, onFocus, placeholder, "aria-label": label }: Props) =>
     h("input", { value: value ?? "", onChange: onChange ?? (() => {}), onBlur, onFocus, placeholder, "aria-label": label }),
+  Textarea: ({ value, onChange, "aria-label": label }: Props) => h("textarea", { value: value ?? "", onChange, "aria-label": label }),
   Checkbox: ({ checked, disabled, onCheckedChange, "aria-label": label }: Props) =>
     h("button", { role: "checkbox", "aria-checked": !!checked, disabled, onClick: () => onCheckedChange?.(!checked), "aria-label": label }),
   AlertDialog: ({ open, children }: Props) => (open ? h("div", { role: "alertdialog" }, children) : null),
@@ -46,7 +47,7 @@ export async function startApp(host: FakeHost) {
   const text = () => place.textContent;
   const button = (label: string | RegExp) => elements(place).find((e) =>
     e.localName === "button" && (typeof label === "string" ? e.textContent === label : label.test(e.textContent)));
-  const input = (label: string) => elements(place).find((e) => (e.localName === "input" || e.localName === "select") && e.getAttribute("aria-label") === label)!;
+  const input = (label: string) => elements(place).find((e) => ["input", "select", "textarea"].includes(e.localName) && e.getAttribute("aria-label") === label)!;
   const choose = (label: string, files: object[]) => {
     input(label).files = files;
     fire(input(label), "change");

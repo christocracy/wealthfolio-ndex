@@ -17,6 +17,8 @@ export interface AssetDay { date: string; close: Decimal; dividend: Decimal }
 
 export interface AssetHistory {
   ticker: string;
+  /** As Yahoo writes it. */
+  name: string | null;
   currency: string;
   days: AssetDay[];
 }
@@ -25,7 +27,7 @@ interface Chart {
   chart?: {
     error?: { description?: string } | null;
     result?: {
-      meta: { currency?: string; gmtoffset?: number };
+      meta: { currency?: string; longName?: string; shortName?: string; gmtoffset?: number };
       timestamp?: number[];
       events?: { dividends?: Record<string, { amount: number; date: number }> };
       indicators: { quote: { close?: (number | null)[] }[]; adjclose?: { adjclose?: (number | null)[] }[] };
@@ -70,7 +72,7 @@ export function readAssetHistory(ticker: string, body: string): AssetHistory {
     if (own.div(theirs).minus(1).abs().gt(MAX_DRIFT))
       throw new Error(`The dividends and adjusted prices of ${ticker} do not agree, so its total return is not reliable`);
   }
-  return { ticker, currency: result.meta.currency, days };
+  return { ticker, name: result.meta.longName ?? result.meta.shortName ?? null, currency: result.meta.currency, days };
 }
 
 /** Exchanges can be closed for a few days, but not for this long. */

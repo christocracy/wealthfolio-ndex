@@ -137,6 +137,7 @@ The calculated returns use daily values instead, so they differ from NDEX a litt
 - US-listed benchmarks are converted at each day's Bank of Canada rate.
 - Rebalancing happens at the close of the first trading day of a year or quarter. No step uses a later price.
 - **The choice of benchmarks is itself hindsight.** The Boring TFSA names were picked knowing how they did. The page says so. The risk-balanced weights add a second layer: they were worked out once from weekly prices between December 2022 and December 2026, so a comparison over those years uses what was only known at the end.
+- **The user's own portfolios** are stored with the add-on's settings in Wealthfolio, never in this code, because they can be what the household really held. Such a snapshot leaves out later trades.
 - Commissions, foreign withholding tax on dividends, and income tax are not modelled, which flatters the benchmarks. Fund fees are already in their prices.
 
 Wealthfolio can also replay flows into a benchmark, but uses prices without dividends, so the add-on does its own.
