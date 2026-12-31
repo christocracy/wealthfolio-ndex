@@ -128,7 +128,7 @@ NDEX calls its return time-weighted. **Its figures match the Modified Dietz meth
 
 Counting all fees and their sales tax as withdrawals on their actual dates then gives every figure on NDEX's before-fees summary, within 0.02 points. So the two sets of returns differ only by fees.
 
-The calculated returns use daily values instead, so they differ from NDEX a little each month. The two causes are the method and NDEX's slightly lower prices. The page shows the difference and does not adjust either figure. It compares a month or a period only when prices and transactions reach both its ends. A single weekday without a price can be a holiday, so it does not count as missing. When no return report covers a whole period, NDEX's return after fees is left out for it.
+The calculated returns use daily values instead, so they differ from NDEX a little each month. The two causes are the method and NDEX's slightly lower prices. The NDEX Check page shows the difference and does not adjust either figure. It compares a month or a period only when prices and transactions reach both its ends. A single weekday without a price can be a holiday, so it does not count as missing. When no return report covers a whole period, NDEX's return after fees is left out for it.
 
 ## How the retirement projection works
 
@@ -168,7 +168,7 @@ Investment return, inflation and house growth follow the 2026 projection guideli
 - Known answers: published Canadian mortgage payments, QPP and OAS amounts, and cases simple enough to work out by hand.
 - Every dollar of every year is accounted for.
 - A second version of the projection, written separately in another language, agreed to the cent in 13 scenarios.
-- On the real reports, Wealthfolio's account values were within 0.3% of the performance page's final value. The two are priced on different days.
+- On the real reports, Wealthfolio's account values were within 0.3% of the add-on's own final value. The two are priced on different days.
 
 ## How the monthly update works
 

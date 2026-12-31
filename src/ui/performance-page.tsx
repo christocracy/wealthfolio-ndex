@@ -30,7 +30,7 @@ export function PerformancePage({ host }: { host: ValuationHost }) {
 
   return (
     <Page>
-      <PageHeader heading="NDEX Performance" text="Your returns, checked against NDEX" />
+      <PageHeader heading="NDEX Check" text="NDEX's printed returns beside the calculated ones, and the fees you paid" />
       <PageContent>
         <div className="space-y-8 pb-12">
           <div className="flex items-center gap-3">
@@ -41,7 +41,7 @@ export function PerformancePage({ host }: { host: ValuationHost }) {
           </div>
           {problem && (
             <Alert variant="destructive">
-              <AlertTitle>Performance could not be calculated</AlertTitle>
+              <AlertTitle>The check could not be made</AlertTitle>
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
           )}

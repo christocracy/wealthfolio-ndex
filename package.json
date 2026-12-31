@@ -1,6 +1,6 @@
 {
   "name": "ndex-importer",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Imports NDEX Systems PDF reports into Wealthfolio, with reconciliation, returns and a retirement projection.",
   "type": "module",
   "private": true,

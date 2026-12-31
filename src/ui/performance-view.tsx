@@ -1,67 +1,27 @@
-import { Alert, AlertDescription, Button } from "@wealthfolio/ui";
-import { useState } from "react";
+import { Alert, AlertDescription } from "@wealthfolio/ui";
 import { gapWarning, type PerformanceResult } from "../persistence/performance-service";
 import { dollars, figure, pct, signed } from "./format";
 import { Details, Grid, Section } from "./layout";
-import { LineChart, type Line } from "./line-chart";
 import { PriceProblems } from "./valuation-view";
-
-const RANGES = [["6 months", 6], ["1 year", 12], ["All", 0]] as const;
 
 export function PerformanceView({ result: r }: { result: PerformanceResult }) {
   return (
     <>
       {[...r.warnings, ...gapWarning(r.gaps)].map((w) => <Alert key={w}><AlertDescription>{w}.</AlertDescription></Alert>)}
       {r.priceProblems.length > 0 && <PriceProblems checks={r.priceProblems} />}
-      <Returns result={r} />
       <NdexCheck result={r} />
       <Fees result={r} />
-      <Section title="Returns by period" text="After fees. Periods at either end may be partial.">
-        <div className="grid gap-4 md:grid-cols-3">
-          {([["Year", r.returns.year], ["Quarter", r.returns.quarter], ["12 months to", r.returns.rolling]] as const).filter(([, list]) => list.length).map(([name, list]) => (
-            <Grid key={name} head={[name, "Return"]} rows={list.map((x) => [x.period, pct(x.pct)])} />
-          ))}
-        </div>
-      </Section>
       <Method result={r} />
     </>
   );
 }
 
-function Returns({ result: r }: { result: PerformanceResult }) {
-  const [months, setMonths] = useState(0);
-  const firstDay = (n: number) => {
-    const since = new Date(`${r.to}T00:00:00Z`);
-    since.setUTCMonth(since.getUTCMonth() - n);
-    return n ? r.dates.findIndex((d) => d >= since.toISOString().slice(0, 10)) : 0;
-  };
-  const begin = firstDay(months);
-  // A range as long as the history would only repeat "All".
-  const ranges = RANGES.filter(([, n]) => !n || firstDay(n) > 0);
-  const lines: Line[] = [
-    { id: "own", name: "Your portfolio", values: r.values.slice(begin), color: "--ndex-own" },
-    { id: "invested", name: "Net money put in", values: r.invested.slice(begin), color: "--ndex-muted", dashed: true },
-  ];
-  const { own } = r;
-  return (
-    <Section title="Your returns" text={`Your portfolio from ${r.from} to ${r.to}, after fees. In Canadian dollars. To compare it with other portfolios, use the Portfolio Comparison add-on.`}>
-      <Grid head={["Worth", "Time-weighted, in total", "Time-weighted, per year", "Money-weighted, per year", "Largest fall", "Volatility"]}
-        rows={[[
-          dollars(own.finalValue), pct(own.twr), pct(own.twrAnnual), pct(own.xirr),
-          <span key="d" title={`${own.drawdown.peak} to ${own.drawdown.trough}`}>{pct(own.drawdown.pct)}</span>, pct(own.volatility),
-        ]]} />
-      {ranges.length > 1 && <div className="flex gap-2">
-        {ranges.map(([name, n]) => (
-          <Button key={name} size="sm" variant={months === n ? "default" : "outline"} aria-pressed={months === n} onClick={() => setMonths(n)}>{name}</Button>
-        ))}
-      </div>}
-      <LineChart dates={r.dates.slice(begin)} lines={lines} label="Value of your portfolio and the money you put in over time. The final value is in the table above." />
+function NdexCheck({ result: r }: { result: PerformanceResult }) {
+  if (!r.months.length) return (
+    <Section title="Checked against NDEX">
+      <p className="text-muted-foreground text-sm">Import NDEX's monthly return report to see its returns beside the calculated ones.</p>
     </Section>
   );
-}
-
-function NdexCheck({ result: r }: { result: PerformanceResult }) {
-  if (!r.months.length) return null;
   return (
     <Section title="Checked against NDEX"
       text={`NDEX prints monthly returns after fees${r.periods.length ? ", and a summary before fees" : ""}. The calculated ones come from your transactions and daily prices.`}>
@@ -88,18 +48,14 @@ function NdexCheck({ result: r }: { result: PerformanceResult }) {
 
 function Fees({ result: r }: { result: PerformanceResult }) {
   return (
-    <Section title="Money in, money out and fees"
+    <Section title="Fees"
       text={`Fees and their sales tax cost ${r.feeRate}% of the portfolio per year, and took ${r.feeDrag} percentage points off the return since ${r.from}.`}>
       <Grid head={["Year", ...r.years.map((y) => y.year)]}
         rows={([
-          ["Value at the start", (y) => y.opening], ["Cash in", (y) => y.cashIn], ["Cash out", (y) => y.cashOut], ["Securities transferred, net", (y) => y.securities],
-          ["Gain after fees", (y) => y.gain], ["Value at the end", (y) => y.closing],
           ["Management fees", (y) => y.fees.management], ["Custody fees", (y) => y.fees.custody], ["Withdrawal fees", (y) => y.fees.service],
           ["GST and QST on fees", (y) => y.fees.salesTax], ["Total fees", (y) => y.feesTotal],
-        ] as [string, (y: PerformanceResult["years"][number]) => string][]).map(([name, of]) => {
-          const strong = name === "Gain after fees" || name === "Total fees";
-          return [strong ? <strong key="n">{name}</strong> : name, ...r.years.map((y) => dollars(of(y)))];
-        })} />
+        ] as [string, (y: PerformanceResult["years"][number]) => string][]).map(([name, of]) =>
+          [name === "Total fees" ? <strong key="n">{name}</strong> : name, ...r.years.map((y) => dollars(of(y)))])} />
       <p className="text-muted-foreground text-sm">
         Trading commissions are inside NDEX's trade amounts, and the funds' own fees are inside their prices. Both already lower your return, but are not listed here.
       </p>
@@ -111,12 +67,10 @@ const Method = ({ result: r }: { result: PerformanceResult }) => (
   <Details title="How these figures are calculated">
     <ul className="list-disc space-y-1 text-sm" style={{ paddingLeft: 20 }}>
       <li>Every trading day is valued from your transactions at closing prices. US dollars are converted at the {r.rateSource === "Wealthfolio" ? "rate Wealthfolio holds" : `${r.rateSource} rate`}.</li>
-      <li>The time-weighted return links daily returns, so the size of your deposits does not affect it. The money-weighted return (XIRR) does reflect when money came and went.</li>
-      <li>Yearly rates are shown only once there is a full year to measure.</li>
+      <li>The calculated return is time-weighted: it links daily returns, so the size of your deposits does not affect it.</li>
       <li>Only money or securities crossing the household boundary count as deposits and withdrawals. They count from the close of that day. Securities count at market value.</li>
       <li>"After fees" leaves fees and their sales tax in as a cost. "Before fees" adds them back on the day they were charged.</li>
       <li>NDEX calls its return time-weighted, but its figures match a monthly estimate (Modified Dietz) and not daily values.</li>
-      <li>Volatility is the yearly standard deviation of daily returns.</li>
     </ul>
   </Details>
 );

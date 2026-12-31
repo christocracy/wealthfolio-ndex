@@ -94,15 +94,14 @@ For each month, it values the holdings at that day's closing prices and shows th
 
 **Prices that disagree with your trades.** Price providers rescale old prices after a split or similar event. If it happened after you sold, your reports do not show it, and the old values come out wrong. The add-on names the security. Look up the exact date and ratio, then add a Split in Wealthfolio, in an account that held it.
 
-## Performance
+## NDEX Check
 
-Open **NDEX Performance** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
+Open **NDEX Check** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
 
-- **Your returns** shows what your portfolio is worth, its returns after fees, its largest fall and its volatility, and a chart beside the money you put in.
 - **Checked against NDEX** puts NDEX's printed returns beside the calculated ones.
-- **Money in, money out and fees** covers each year, with fees by kind.
+- **Fees** lists what you paid each year, by kind, and what it took off your return.
 
-To see what the same money would have done in other portfolios, use the separate **Portfolio Comparison** add-on. Its figures for your own portfolio can differ a little, because it uses Wealthfolio's exchange rates.
+For your returns over time, and what the same money would have done in other portfolios, use the separate **Portfolio Comparison** add-on. Its returns can differ a little from the calculated ones here, because it uses Wealthfolio's exchange rates.
 
 Fix any prices the page flags first, because they affect your returns. The page lists its methods under **How these figures are calculated**; the reasons are in [Architecture](docs/architecture.md#how-returns-are-calculated).
 

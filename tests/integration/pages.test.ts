@@ -13,7 +13,7 @@ vi.mock("@wealthfolio/ui", () => plainUi());
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); });
 afterEach(() => { vi.useRealTimers(); });
 
-const RETURNS = "Money-weighted, per year";
+const RETURNS = "Fees and their sales tax cost";
 const report = async () => new Uint8Array(await activityPdf(activity()));
 const imported = async () => {
   const host = await household({ plan: false });
@@ -38,7 +38,7 @@ const slow = (host: FakeHost) => {
 };
 
 describe("work that goes on while another page is open", () => {
-  it("imports, updates and fills in the performance page", async () => {
+  it("imports, updates and fills in the check page", async () => {
     const app = await startApp(emptyHost());
     await app.open("ndex-importer");
     app.drop(await report());
@@ -46,6 +46,8 @@ describe("work that goes on while another page is open", () => {
     await app.open("ndex-performance");
     await app.until(() => app.text().includes(RETURNS));
     expect(app.active("Calculate again")).toBe(true);
+    // The activity report alone has none of NDEX's returns.
+    expect(app.text()).toContain("Import NDEX's monthly return report");
     await app.open("ndex-importer");
     expect(app.text()).toContain("Import complete");
     expect(app.text()).toContain("This update");
@@ -80,6 +82,13 @@ describe("work that goes on while another page is open", () => {
   });
 });
 
+it("shows only the check and the fees on NDEX Check", async () => {
+  const { app } = await updated();
+  await app.open("ndex-performance");
+  for (const shown of ["NDEX Check", "Checked against NDEX", "Month by month", "2030-02", "1.43%", "Management fees", "Total fees"]) expect(app.text()).toContain(shown);
+  for (const gone of ["Your returns", "Returns by period", "Net money put in", "Value at the start", "Volatility"]) expect(app.text()).not.toContain(gone);
+});
+
 it("opens each page at its top, but leaves one where you were when you come back to it", async () => {
   const { app } = await imported();
   window.scrollTo(0, 400);
@@ -93,7 +102,7 @@ it("opens each page at its top, but leaves one where you were when you come back
 });
 
 describe("figures that no longer belong to what is imported", () => {
-  it("leave the performance page when the import is undone", async () => {
+  it("leave the check page when the import is undone", async () => {
     const { host, app } = await updated();
     await app.press("Undo");
     await app.press("Undo import");
