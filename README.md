@@ -94,9 +94,9 @@ For each month, it values the holdings at that day's closing prices and shows th
 
 **Prices that disagree with your trades.** Price providers rescale old prices after a split or similar event. If it happened after you sold, your reports do not show it, and the old values come out wrong. The add-on names the security. Look up the exact date and ratio, then add a Split in Wealthfolio, in an account that held it.
 
-## NDEX Check
+## NDEX Returns & Fees
 
-Open **NDEX Check** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
+Open **NDEX Returns & Fees** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
 
 - **Checked against NDEX** puts NDEX's printed returns beside the calculated ones.
 - **Fees** lists what you paid each year, by kind, and what it took off your return.

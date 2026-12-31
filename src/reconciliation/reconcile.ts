@@ -168,6 +168,27 @@ export function reconcileHoldings(report: ActivityReport, holdings: Holding[], s
   };
 }
 
+/**
+ * What each account's units are worth on the day of both reports. A US price is converted once, and only when the account
+ * is not in US dollars: an account in CAD can hold US securities, and NDEX prints their value in CAD.
+ */
+export function reconcileHoldingValues(report: ActivityReport, holdings: Holding[], positions: PositionReport, state: LedgerState): CheckGroup {
+  const priceOf = new Map(positions.positions.map((p) => [securityKey({ symbol: p.symbol, venue: positionVenue(p.symbol, p.priceCurrency) }), p]));
+  return {
+    id: "holding-values", title: "Value of each holding", isAdvisory: true,
+    note: "Units rebuilt from transactions, at the position report's own prices and exchange rate for the same day, against NDEX's unrealized gains. In the currency of each account. A difference does not stop the import.",
+    checks: holdings.map((h) => {
+      const value = [...state.units.get(h.accountId) ?? []].filter(([key]) => symbolOf(key) === h.symbol).reduce((sum, [key, units]) => {
+        const line = priceOf.get(key);
+        if (!line) return sum;
+        const rate = line.priceCurrency === h.currency ? 1 : rateToBase(positions, line.priceCurrency).div(rateToBase(positions, h.currency));
+        return sum.plus(units.times(line.price).times(rate));
+      }, new Decimal(0));
+      return check(`${h.accountId}:${h.symbol}`, `${heldIn(report, h.accountId, h.symbol)}, ${h.currency}`, new Decimal(h.marketValue), value.toDecimalPlaces(2), CENT);
+    }),
+  };
+}
+
 /** Every cost that NDEX prints for units sold or still held, against the same from the costs in Wealthfolio. */
 export function reconcileBookCost(report: ActivityReport, figures: Figure[], costOf: CostOf): CheckGroup {
   return {
@@ -229,7 +250,12 @@ export function reconcile(input: {
   }
   if (gains) {
     const { periodStart, periodEnd } = activity.header;
-    if (gains.holdings) groups.push(reconcileHoldings(activity, gains.holdings, state));
+    if (gains.holdings) {
+      groups.push(reconcileHoldings(activity, gains.holdings, state));
+      // Prices and rates of another day would show a difference that is none.
+      if (positions?.header.periodEnd === periodEnd) groups.push(reconcileHoldingValues(activity, gains.holdings, positions!, state));
+      else if (positions) skipped.push(`Value of each holding: the position report is dated ${positions.header.periodEnd} but the unrealized gains ${periodEnd}`);
+    }
     else if (gains.holdingsDate) skipped.push(`Units held by each account: the unrealized gains are dated ${gains.holdingsDate} but the activity report ends ${periodEnd}`);
     if (gains.salesDate && gains.salesDate !== periodEnd) skipped.push(`Book cost of sales: the realized gains end ${gains.salesDate} but the activity report ends ${periodEnd}`);
     const costs = reconcileBookCost(activity, gains.trace.figures, gains.costOf);

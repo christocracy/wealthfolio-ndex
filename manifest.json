@@ -1,7 +1,7 @@
 {
   "id": "ndex-importer",
   "name": "NDEX Importer",
-  "version": "0.7.0",
+  "version": "0.7.2",
   "description": "Imports NDEX Systems PDF reports each month, reconciles them to the cent, checks returns, and projects your retirement.",
   "author": "Local",
   "main": "dist/addon.js",
@@ -34,7 +34,7 @@
         {
           "id": "ndex-performance",
           "route": "ndex-performance",
-          "label": "NDEX Check",
+          "label": "NDEX Returns & Fees",
           "icon": "chart-line",
           "order": 101
         },

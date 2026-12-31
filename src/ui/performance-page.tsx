@@ -30,7 +30,7 @@ export function PerformancePage({ host }: { host: ValuationHost }) {
 
   return (
     <Page>
-      <PageHeader heading="NDEX Check" text="NDEX's printed returns beside the calculated ones, and the fees you paid" />
+      <PageHeader heading="NDEX Returns & Fees" text="NDEX's printed returns beside the calculated ones, and the fees you paid" />
       <PageContent>
         <div className="space-y-8 pb-12">
           <div className="flex items-center gap-3">

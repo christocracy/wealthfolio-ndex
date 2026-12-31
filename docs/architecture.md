@@ -54,6 +54,7 @@ PDF -> ingestion -> normalization -> reconciliation -> persistence -> Wealthfoli
 ### Decisions worth knowing
 
 - **One Wealthfolio account per NDEX account.** NDEX keeps a separate cash ledger per currency, so balances stay directly comparable.
+- **An account's currency comes from NDEX, never from what the account holds.** Most accounts come in a CAD and USD pair, with conversions between the two. Some, such as an RESP or FHSA, are a single account in CAD that also holds US securities. [They are booked in CAD](#us-securities-in-an-account-in-cad).
 - **Fingerprints prevent duplicates.** Each row is identified by account, dates, code, security, units, amount and an occurrence count, so genuine repeats survive and overlapping reports do not import twice. Descriptions are left out when there is a ticker, because NDEX reprints old rows under new names.
 - **The activity report goes by the day NDEX entered a booking.** It says "(Process Date)" under its period, but prints only trade and settlement dates. Its rows are in the order they were entered, so a row dated before the one above it was entered late: mostly by a few days, sometimes by three months. The add-on does not use that label. A row that reaches over the edge of its report tells which of the two dates counts, and so whether a newer report should still show an earlier activity. Until one does, the add-on expects that only when both dates lie before the newer report's end.
 - **Every activity report starts on the first day already imported, or earlier.** One that starts later is refused. NDEX can cancel a trade months later under its old date, and a report that starts in between shows the cancellation without the trade. It can also be wrong without a sign. Equal rows are counted from the start of their report, so the second of two can pass for the first. Opening cash shows neither units that are missing nor a month in which everything that came in was invested. After a reinstall, which loses the records of earlier imports, a report counts as starting too late when it lacks an activity from before its first day. A report in which nothing is new still counts for the days it covers.
@@ -82,11 +83,33 @@ NDEX's Realized Gain and Loss Report prints what the units of every sale had cos
 - **A newer figure that contradicts a cost replaces it.** A price that NDEX corrects after the last day, for the same units, goes unnoticed in that month. The next gains reports put it right, so they belong in every import.
 - **The figures have to settle it.** NDEX rounds an average to four decimals and an amount to the cent, which matters when the transfer is a small part of a large position. All figures that include it have to agree within that rounding, and it may not make more than 0.1% of the cost. A cost that was settled in an earlier import can be off by as much, and that is allowed for as well.
 - **It is marked.** The activity keeps the report, page and file hash its cost came from. A cost that the activity report prints outranks one that was worked out, and one you entered outranks both. Of two that are equally certain, the one from the newer report counts. A transfer that you linked to another account of yours in Wealthfolio takes its cost from there, so it is left alone.
-- **All other printed costs and units are compared.** These two groups of checks are for information: an import can do without these reports, so a difference does not stop it.
+- **All other printed costs, units and values are compared.** These three groups of checks are for information: an import can do without these reports, so a difference does not stop it.
 
 On the real reports this settled every missing cost, and the rebuilt cost of all but one of the printed sales and holdings was within 2 cents. The one that differs is a security whose cost NDEX corrected in its activity report but not in its gains report.
 
 Not covered: units held before the report's first day, transfers between accounts in different currencies, because NDEX does not say which rate it uses, and units sold short.
+
+## US securities in an account in CAD
+
+An RESP or FHSA can hold US securities without a USD account beside it. In the real reports, every booking of such an account is in CAD, and its opening cash plus those rows gives its closing cash to the cent. There is no conversion row (`FX`) and no USD balance, not even for a day.
+
+| Booking | How NDEX shows it |
+| --- | --- |
+| Purchase, sale | One amount in CAD, commission included. The text gives NDEX's own rate: `CONV TO CAD @40.00 %US PR` means 1.4000. Every trade is converted on its own, also a purchase and a sale of the same day |
+| US dividend, withholding tax | Two rows in CAD, `DIVFI` and `DIVWT`. Only some print their rate, as `CONVERT TO CAD @ 1.39000` |
+| Interest from a US bond fund | One row in CAD, without tax |
+| Reinvested distribution | Two rows in CAD that cancel out. Seen for Canadian funds only |
+| Return of capital | Not shown apart. No code or text in the reports names it |
+
+So the add-on books the CAD amount as it is printed, with CAD as the currency of the activity and no exchange rate. That keeps three things right:
+
+- **Cash.** Wealthfolio settles a trade in the account's currency when it gets a rate, but keeps a dividend in the activity's own currency. Booked in USD, dividends would pile up as USD cash that NDEX does not have.
+- **Book cost.** Wealthfolio keeps the CAD cost of every purchase, so a later rate does not change it, and it equals NDEX's.
+- **Value.** The price is in USD and is converted once, on the day of the value.
+
+**The average cost in USD differs a little.** To show one, Wealthfolio converts the CAD cost back at the market rate of the purchase day. NDEX uses its own rate, which was about 0.75% above the Bank of Canada's for purchases and 0.6% to 0.8% below it for sales. The book cost in CAD, and so the gain in CAD, is not affected. NDEX's rate stays in the text of every imported trade.
+
+The import screen proves this for every account under "Value of each holding": rebuilt units, at the position report's price and rate, against the unrealized gains of the same day. It is left out when the reports are from different days.
 
 ## Why NDEX shows two different returns
 
@@ -128,7 +151,7 @@ NDEX calls its return time-weighted. **Its figures match the Modified Dietz meth
 
 Counting all fees and their sales tax as withdrawals on their actual dates then gives every figure on NDEX's before-fees summary, within 0.02 points. So the two sets of returns differ only by fees.
 
-The calculated returns use daily values instead, so they differ from NDEX a little each month. The two causes are the method and NDEX's slightly lower prices. The NDEX Check page shows the difference and does not adjust either figure. It compares a month or a period only when prices and transactions reach both its ends. A single weekday without a price can be a holiday, so it does not count as missing. When no return report covers a whole period, NDEX's return after fees is left out for it.
+The calculated returns use daily values instead, so they differ from NDEX a little each month. The two causes are the method and NDEX's slightly lower prices. The NDEX Returns & Fees page shows the difference and does not adjust either figure. It compares a month or a period only when prices and transactions reach both its ends. A single weekday without a price can be a holiday, so it does not count as missing. When no return report covers a whole period, NDEX's return after fees is left out for it.
 
 ## How the retirement projection works
 

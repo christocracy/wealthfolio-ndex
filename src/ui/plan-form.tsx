@@ -161,7 +161,7 @@ export function PlanForm({ household, open, busy, onSave }: { household: Househo
         {field("contribution", "Added per year until retirement", "From your business, in today's dollars")}
         {choice("contributionPool", "Added to", pools)}
         {field("returnPct", "Investment return before fees, %")}
-        {field("feePct", "Investment fees, %", "See Fees on the NDEX Check page")}
+        {field("feePct", "Investment fees, %", "See Fees on the NDEX Returns & Fees page")}
         {field("inflationPct", "Inflation, %")}
         {field("badYear1", "Stress test: first bad year, %")}
         {field("badYear2", "Stress test: second bad year, %")}
