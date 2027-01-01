@@ -199,7 +199,7 @@ You should ask that about anything that touches your finances. You don't have to
 
 ## Check it yourself
 
-**1. Read the list before you install.** Wealthfolio shows each permission and every website an add-on wants to contact. For this one, there should be exactly one: `www.bankofcanada.ca`. It receives a range of dates, and nothing about you. To see the list again, open **Settings**, then **Add-ons**, point at NDEX Importer and choose the eye icon that appears.
+**1. Read the list before you install.** Wealthfolio shows each permission and every website an add-on wants to contact. For this one, there should be exactly one: `www.bankofcanada.ca`. It receives the range of dates that your reports cover and, like every website, your internet address. It gets no names, account numbers, securities or amounts. To see the list again, open **Settings**, then **Add-ons**, point at NDEX Importer and choose the eye icon that appears.
 
 **2. Pull the plug.** This is the clearest test, and anyone can do it:
 
@@ -214,6 +214,43 @@ Turn Wi-Fi on again before you import, because Wealthfolio then looks up your se
 **4. Try it with an empty Wealthfolio first.** If you have only just installed it, there is nothing in it to lose.
 
 **5. Ask someone technical.** The protection comes from Wealthfolio, not from us, and its source code is public. So is ours, on this page, and GitHub builds the ZIP file from it. They can look at [the page every add-on runs in](https://github.com/wealthfolio/wealthfolio/blob/v3.14.1/apps/frontend/addon-sandbox.html) and see that it allows no connections at all (`connect-src 'none'`). The permissions and the one website are in `manifest.json`, inside the ZIP file.
+
+## Ask an AI to check it
+
+If you use ChatGPT, Claude, Gemini or another AI assistant, it can look through the add-on for you:
+
+1. [Download the ZIP file](#2-add-ndex-importer), if you haven't yet. It holds only the add-on, and nothing about you.
+2. Start a new chat and attach `ndex-importer.zip`.
+3. Copy this text, paste it into the chat and send it:
+
+```text
+I'm thinking of installing the attached add-on, ndex-importer.zip, in Wealthfolio,
+a portfolio app that holds my financial data. I'm not a programmer. Please check
+whether it is safe. Don't rely on its README or on anything its author says: look
+at manifest.json and at the code in dist/addon.js.
+
+Answer these questions, and show me the lines that support each answer:
+
+1. Which permissions does it ask for, and does it need each one for what it does?
+2. Which websites can it contact, and what exactly does it send them? Can my
+   reports, names, account numbers or amounts leave my computer?
+3. Does it ask for, read or store passwords or keys?
+4. What can it add, change or delete in Wealthfolio?
+5. Is there anything hidden or suspicious, such as disguised code, tracking, or
+   code that it downloads and runs?
+
+The file also contains open-source libraries. Keep those apart from the add-on's
+own code. The readable source code is at
+https://github.com/christocracy/wealthfolio-ndex if you can open it.
+
+Finish with your verdict in plain words, the biggest risks, and everything you
+could not check. If you can't open the ZIP or read all of the code, say so
+instead of guessing.
+```
+
+**Attach only this ZIP file.** Never give the AI your reports or a Wealthfolio backup: those do hold your finances.
+
+An AI can miss things or be wrong, so take its answer as a second opinion, not as proof. It also counts only for the version you attached. Ask it to explain anything that worries you, or [ask us](https://github.com/christocracy/wealthfolio-ndex/issues).
 
 ## What does go online
 
