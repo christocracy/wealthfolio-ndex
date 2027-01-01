@@ -1,0 +1,57 @@
+# Builds the ZIP from a version tag, such as v0.7.3, and offers it as the newest release.
+# Run `pnpm run test:private` on your own computer before you push a tag: GitHub has no real reports.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.21.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The tag, manifest and package must name the same version
+        run: |
+          for file in manifest.json package.json; do
+            test "v$(node -p "require('./$file').version")" = "$GITHUB_REF_NAME" || { echo "$file has another version"; exit 1; }
+          done
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run type-check
+      - run: pnpm run test
+      - run: pnpm run package
+      # Always the same name, so that the README's link leads to the newest version.
+      - run: cp "dist/ndex-importer-${GITHUB_REF_NAME#v}.zip" ndex-importer.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ndex-importer
+          path: ndex-importer.zip
+          if-no-files-found: error
+
+  # Apart from the build, so that no library's code runs with the right to publish.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ndex-importer
+      - run: gh release create "$GITHUB_REF_NAME" ndex-importer.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "NDEX Importer ${GITHUB_REF_NAME#v}" --notes "Download **ndex-importer.zip** below, and don't unzip it. The [README](https://github.com/$GITHUB_REPOSITORY#2-add-ndex-importer) shows how to install it. The two source code files are for developers only."
+        env:
+          GH_TOKEN: ${{ github.token }}

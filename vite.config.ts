@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { readFileSync } from "node:fs";
+import { defineConfig, type Plugin } from "vite";
 
 /** Wealthfolio supplies these inside the add-on sandbox. */
 const external = [
@@ -7,8 +8,20 @@ const external = [
   "react/jsx-dev-runtime", "react/jsx-runtime",
 ];
 
+/** Every library in the add-on must be in the license file that goes with it. */
+const licenses: Plugin = {
+  name: "licenses",
+  generateBundle(_, bundle) {
+    const listed = readFileSync("THIRD-PARTY-LICENSES.txt", "utf8");
+    const modules = Object.values(bundle).flatMap((o) => (o.type === "chunk" ? Object.keys(o.modules) : []));
+    const used = new Set(modules.flatMap((id) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(id)?.[1] ?? []));
+    const missing = [...used].filter((name) => !listed.includes(`\n${name}: `));
+    if (missing.length) this.error(`THIRD-PARTY-LICENSES.txt lacks ${missing.join(", ")}`);
+  },
+};
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), licenses],
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   build: {
     target: ["chrome107", "edge107", "firefox104", "safari16"],

@@ -85,7 +85,9 @@ If it offers an update later, choose **Remind me later** until we have tested th
 
 ## 2. Add NDEX Importer
 
-You received the add-on as one file, named `ndex-importer-` with a version number and `.zip`. **Don't open or unzip it.**
+**[Download NDEX Importer](https://github.com/christocracy/wealthfolio-ndex/releases/latest/download/ndex-importer.zip)**
+
+You get one file, `ndex-importer.zip`, always in the newest version. **Don't open or unzip it.**
 
 1. In Wealthfolio, open **Settings**, the gear at the bottom left.
 2. Choose **Add-ons**, near the end of the list. You may have to scroll down.
@@ -211,7 +213,7 @@ Turn Wi-Fi on again before you import, because Wealthfolio then looks up your se
 
 **4. Try it with an empty Wealthfolio first.** If you have only just installed it, there is nothing in it to lose.
 
-**5. Ask someone technical.** The protection comes from Wealthfolio, not from us, and its source code is public. They can look at [the page every add-on runs in](https://github.com/wealthfolio/wealthfolio/blob/v3.14.1/apps/frontend/addon-sandbox.html) and see that it allows no connections at all (`connect-src 'none'`). The permissions and the one website are in `manifest.json`, inside the ZIP file.
+**5. Ask someone technical.** The protection comes from Wealthfolio, not from us, and its source code is public. So is ours, on this page, and GitHub builds the ZIP file from it. They can look at [the page every add-on runs in](https://github.com/wealthfolio/wealthfolio/blob/v3.14.1/apps/frontend/addon-sandbox.html) and see that it allows no connections at all (`connect-src 'none'`). The permissions and the one website are in `manifest.json`, inside the ZIP file.
 
 ## What does go online
 
@@ -221,7 +223,7 @@ If you choose to connect an AI assistant to Wealthfolio, that assistant sends wh
 
 ## What you can do
 
-- Get the ZIP file only from us, or from someone you trust who got it from us.
+- Get the ZIP file only from the link on this page.
 - Back up after each import, and keep the backup somewhere safe. It holds your financial history.
 - Lock your computer with a password. Anyone who can open Wealthfolio can see what you own.
 
@@ -234,7 +236,7 @@ If you choose to connect an AI assistant to Wealthfolio, that assistant sends wh
 
 The reason is written below it. Usually a setting in step 3 was different, for example shortened account numbers or a start date that is too late. Nothing has been saved, so correct it, create the reports again and drop them in.
 
-If it says that an activity code is not known, your reports contain a kind of transaction the add-on has not seen before. Tell us the code. **Please don't send us your reports.**
+If it says that an activity code is not known, your reports contain a kind of transaction the add-on has not seen before. [Tell us the code](https://github.com/christocracy/wealthfolio-ndex/issues), and nothing else from your reports.
 </details>
 
 <details>
@@ -246,7 +248,9 @@ An early draft, built for a household in Quebec. It uses the Quebec Pension Plan
 <details>
 <summary><strong>How do I install a new version?</strong></summary>
 
-Install the new ZIP over the old one, in the same way, and tick `www.bankofcanada.ca` again. **Don't remove the old version first.** That deletes its import history, and earlier imports can no longer be undone.
+[Download it again](#2-add-ndex-importer), and install the new ZIP over the old one, in the same way. Tick `www.bankofcanada.ca` again. **Don't remove the old version first.** That deletes its import history, and earlier imports can no longer be undone.
+
+[All versions](https://github.com/christocracy/wealthfolio-ndex/releases) are listed with their dates.
 </details>
 
 <details>
@@ -262,6 +266,12 @@ No. Use the tax slips and reports from your advisor's firm.
 </details>
 
 <details>
+<summary><strong>Where can I ask a question?</strong></summary>
+
+[On GitHub, under Issues](https://github.com/christocracy/wealthfolio-ndex/issues). You need a free GitHub account. **Everyone can read what you write there.** Never add your reports, screenshots of your portfolio, account numbers, names or amounts.
+</details>
+
+<details>
 <summary><strong>Where are all the details?</strong></summary>
 
 In the [full guide](docs/guide.md): book costs, closed accounts, company accounts, AI assistants, and everything for developers. The methods are explained in [Architecture](docs/architecture.md), and the transaction codes in [NDEX activity codes](docs/transaction-codes.md).
@@ -274,4 +284,4 @@ In the [full guide](docs/guide.md): book costs, closed accounts, company account
   Made by <a href="https://www.transistorsoft.com">Transistor Software</a>
 </p>
 
-<sub>A test version, provided as is and without any guarantee. It is not financial, investment or tax advice. Always compare important figures with the statements from your advisor's firm. NDEX Importer is an independent project. It is not affiliated with, or endorsed by, NDEX Systems or Teymz Inc. Wealthfolio is a trademark of Teymz Inc. NDEX is named only to say which reports this add-on reads. © 2027 Transistor Software.</sub>
+<sub>A test version, provided as is and without any guarantee. It is not financial, investment or tax advice. Always compare important figures with the statements from your advisor's firm. NDEX Importer is an independent project. It is not affiliated with, or endorsed by, NDEX Systems or Teymz Inc. Wealthfolio is a trademark of Teymz Inc. NDEX is named only to say which reports this add-on reads. © 2027 Transistor Software. The code has the <a href="LICENSE">MIT license</a>, which does not cover the Transistor Software name and logo. The add-on contains <a href="THIRD-PARTY-LICENSES.txt">libraries by others</a>.</sub>

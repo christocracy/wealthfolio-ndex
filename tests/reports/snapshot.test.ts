@@ -37,7 +37,8 @@ function costs(activities: NormalizedActivity[]) {
   return held;
 }
 
-describe.skipIf(!available).each(names)("figures from NDEX's web page, %s", (name) => {
+// A file without any test counts as failed, so without snapshots there is one to skip.
+describe.skipIf(!available).each(names.length ? names : ["none"])("figures from NDEX's web page, %s", (name) => {
   const s = available ? read(name) : null;
   const D = (x: Decimal.Value) => new Decimal(x);
   let report: ActivityReport;

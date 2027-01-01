@@ -1,10 +1,10 @@
 {
   "name": "ndex-importer",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "Imports NDEX Systems PDF reports into Wealthfolio, with reconciliation, returns and a retirement projection.",
   "type": "module",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "dist/addon.js",
   "scripts": {
     "build": "vite build",
@@ -15,7 +15,7 @@
     "test:private": "NDEX_REQUIRE_PRIVATE=1 vitest run tests/reports",
     "reconcile": "vite-node scripts/reconcile.ts",
     "build:mcp": "vite build --config vite.mcp.config.ts",
-    "package": "rm -rf dist && vite build && zip -qr dist/ndex-importer-$npm_package_version.zip manifest.json dist README.md -x '*.map' '*.zip' && pnpm run build:mcp",
+    "package": "rm -rf dist && vite build && zip -qr dist/ndex-importer-$npm_package_version.zip manifest.json dist README.md LICENSE THIRD-PARTY-LICENSES.txt -x '*.map' '*.zip' && pnpm run build:mcp",
     "sample": "vite-node scripts/sample-reports.ts"
   },
   "dependencies": {

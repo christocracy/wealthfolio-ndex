@@ -38,6 +38,16 @@ To update, install the new zip over the old version. **Do not remove the add-on 
 
 To run Wealthfolio in Docker, follow its own `compose.yml`, which requires a secret key and a password. Bind it to `127.0.0.1` to keep it on your computer.
 
+### Publish a version
+
+GitHub builds the ZIP and offers it as the newest release. The README's download link then leads to it.
+
+1. Raise the version in both `manifest.json` and `package.json`, and commit.
+2. Run `pnpm run test:private`. GitHub cannot, because it has no real reports.
+3. Push the commit, then a tag with the same version, such as `v0.7.3`. The tag starts `.github/workflows/release.yml`, which stops if a test fails or the versions differ.
+
+A new library must be added to `THIRD-PARTY-LICENSES.txt`, or the build stops.
+
 ## Every month
 
 1. Open **NDEX Importer** from the add-ons menu in the sidebar. It lists the reports to export from NDEX, with their dates, and shows when a month is ready. Reports that you export before that are asked for again. The first time, start the Client Activity Report on the day your accounts were opened, and the Monthly Rate of Return Report in that month. **Both start there every time after,** so a correction always comes with the trade it corrects, and no month is left out. What you imported before is recognized and stays. An activity report that starts later is refused.
