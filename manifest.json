@@ -1,7 +1,7 @@
 {
   "id": "ndex-importer",
   "name": "NDEX Importer",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "Imports NDEX Systems PDF reports each month, reconciles them to the cent, checks returns, and projects your retirement.",
   "author": "Transistor Software",
   "main": "dist/addon.js",

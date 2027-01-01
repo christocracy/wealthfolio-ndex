@@ -63,6 +63,49 @@ describe("activity report", () => {
     expect(() => parsePages(pages)).toThrow(/does not line up/);
   });
 
+  describe("when NDEX leaves the headings out on a page", () => {
+    const COLUMNS = ["Symbol,", "Description", "Activity", "Quantity", "Total"];
+    const HEADINGS = [...COLUMNS, "Account", "Trade", "Settlement", "CUSIP", "Id", "Date", "Type", "Amount", "or code"];
+    const rows = (pages: PageText[]) => (parsePages(pages).sections[0] as ActivityReport).accounts.flatMap((a) => a.rows);
+    const drop = (page: PageText, texts: string[]) => { page.items = page.items.filter((i) => !texts.includes(i.text)); };
+    /** An account with enough activities for three pages. */
+    const pages = async () => {
+      const spec = activity();
+      const [first] = spec.accounts;
+      const fee = first!.rows.find((r) => !r[2])!;
+      first!.rows.push(...Array.from({ length: 60 }, () => fee));
+      const { pages } = await readPdfText(await activityPdf(spec));
+      expect(pages[1]!.items.some((i) => i.text.startsWith("Account: "))).toBe(false);
+      return pages;
+    };
+
+    it("goes by the page before, while the account continues", async () => {
+      const whole = rows(await pages());
+      const bare = await pages();
+      drop(bare[1]!, HEADINGS.filter((h) => h !== "or code")); // NDEX leaves this scrap on the first such page.
+      drop(bare[2]!, HEADINGS);
+      expect(rows(bare)).toEqual(whole);
+    });
+
+    it("still refuses figures that line up with no column", async () => {
+      const bare = await pages();
+      drop(bare[1]!, HEADINGS);
+      for (const i of bare[1]!.items) if (i.y < 445 && i.x > 600) i.x -= 20;
+      expect(() => rows(bare)).toThrow(/does not line up with any column/);
+    });
+
+    it("does not guess when only some are missing, or on the first page", async () => {
+      for (const gone of COLUMNS) {
+        const some = await pages();
+        drop(some[1]!, [gone]);
+        expect(() => rows(some)).toThrow(`Column heading "${gone}" not found`);
+      }
+      const first = await pages();
+      drop(first[0]!, HEADINGS);
+      expect(() => rows(first)).toThrow(/Column heading "Symbol," not found/);
+    });
+  });
+
   it("notices missing pages", async () => {
     const { pages } = await readPdfText(await activityPdf(activity()));
     pages[0]!.items.find((i) => /^1\/\d$/.test(i.text))!.text = "1/9";

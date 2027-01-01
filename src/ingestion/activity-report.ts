@@ -44,6 +44,7 @@ export function parseActivityReport(
   let declaredPageCount: number | null = null;
   let current: OpenSection | null = null;
   let sequence = 0;
+  let before: Columns | null = null;
 
   for (const page of pages) {
     const p = page.pageNumber;
@@ -52,7 +53,10 @@ export function parseActivityReport(
     if (frame.footer) declaredPageCount ??= frame.footer.of;
     if (!frame.body.length) continue; // NDEX appends empty pages to its return summary, so perhaps here too.
 
-    const cols = readColumns(frame.body, p);
+    // NDEX sometimes leaves the headings out where an account runs on to the next page. Its columns stay in
+    // the same place, and a figure that does not line up with them is still refused.
+    const cols: Columns = before && current && !hasColumnHeading(frame.body) ? before : readColumns(frame.body, p);
+    before = cols;
     const pending: PendingRow[] = [];
     const orphans: TextLine[] = [];
     let rowOnPage = 0;
@@ -123,6 +127,9 @@ export function parseActivityReport(
     diagnostics,
   };
 }
+
+const COLUMN_HEADINGS = new Set(["Symbol,", "Description", "Activity", "Quantity", "Total"]);
+const hasColumnHeading = (body: TextLine[]): boolean => body.some((l) => l.items.some((i) => COLUMN_HEADINGS.has(i.text.trim())));
 
 function readColumns(body: TextLine[], page: number): Columns {
   return {
