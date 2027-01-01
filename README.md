@@ -1,211 +1,217 @@
-# NDEX Importer for Wealthfolio
+<p align="center">
+  <a href="https://www.transistorsoft.com"><img src="docs/images/transistor-software.png" width="110" alt="Transistor Software"></a>
+</p>
 
-Imports PDF reports from NDEX Systems (f-engine) into [Wealthfolio](https://wealthfolio.app) each month, checks them against the balances NDEX prints, rebuilds month-end values from market prices, calculates your returns, and projects your retirement. Imports can be undone. An AI assistant can read the results, if you set that up.
+<h1 align="center">NDEX Importer</h1>
 
-It reads the Client Activity Report, the Household Monthly Rate of Return Report, the position report, the Rate of Return (ROR) summary, and the Realized and Unrealized Gain and Loss Reports. **NDEX can put them all in one PDF,** in any order. A report that the add-on cannot read, such as Charges and Compensation, is named and left out. The PDFs are read inside the add-on and never leave your computer.
+<p align="center"><strong>Your NDEX portfolio, in an app you'll enjoy opening.</strong><br>
+A <a href="https://wealthfolio.app">Wealthfolio</a> add-on by <a href="https://www.transistorsoft.com">Transistor Software</a></p>
 
-## What goes online
+<p align="center"><a href="#1-install-wealthfolio">Install</a> · <a href="#3-get-your-reports-from-ndex">First import</a> · <a href="#is-it-safe">Is it safe?</a> · <a href="#questions">Questions</a></p>
 
-- **Wealthfolio** looks up prices, so it sends your tickers (not amounts) to its price providers. It also asks wealthfolio.app for updates. When you open Settings, then Add-ons, that includes the name and version of each add-on you installed.
-- **The add-on** contacts one host, and only after you approve it: `www.bankofcanada.ca` for USD/CAD rates. It sends a date range.
-- **An AI assistant,** only if you connect one, sends whatever it reads to the company that runs it. See [Ask an AI assistant](#ask-an-ai-assistant).
+---
 
-You approve the host when you install the add-on. To change that later, open Settings, then Add-ons, point at NDEX Importer and choose the eye icon (**View permissions**). Tick or untick it and save. Installing a new version clears the approval, so tick it again.
+Does your investment advisor give you access to the NDEX website? Then you have probably seen your portfolio as long PDF reports.
 
-## Build and install
+**NDEX Importer reads those PDFs and puts everything into Wealthfolio,** a modern portfolio app that runs on your own computer: every account, purchase, dividend and fee, back to the first day.
 
-Needs Node 22 or later and pnpm. On the Mac, reading PDFs needs Safari 17.4 or later, because Wealthfolio uses Safari's engine.
+> **This is a test version.** So far it has been tested with the reports of one household. Yours may contain something it has not seen before. If so, it stops and says so. It does not guess.
 
-```bash
-pnpm install
-```
+## What you get
 
-```bash
-pnpm run package
-```
+- **Your whole history, in one go.** Accounts, trades, dividends, fees and transfers, with no typing.
+- **Checked to the cent.** Before anything is imported, the add-on rebuilds your cash and units from the transactions and compares them with NDEX's own figures. If they disagree, you can't import.
+- **What you really pay.** Management fees, custody fees and sales tax, year by year, and what they took off your return.
+- **Your returns, checked.** Calculated again and shown beside the ones NDEX reports.
+- **A few minutes a month.** Drop in the new reports. What is already there is recognized and not added twice.
+- **An Undo button,** if you change your mind about an import.
 
-In Wealthfolio:
+## Meet Wealthfolio
 
-1. The first time you open it, choose your region first, then check that the currency is CAD. The region can change it, and the retirement page needs CAD.
-2. Open Settings, then Add-ons, and choose **Install from file**. It is a plus icon once you have another add-on.
-3. Pick `dist/ndex-importer-0.5.6.zip`, tick both boxes under **Network hosts**, and choose **Approve & install**. Wealthfolio warns about extensive access, because the add-on reads and writes your accounts.
+[Wealthfolio](https://wealthfolio.app) is the app that shows it all. It is free and open source, you don't need an account, and your data stays in a file on your computer.
 
-To update, install the new zip over the old version. **Do not remove the add-on first.** That deletes its import history, so earlier imports can no longer be undone, and your retirement plan.
+It shows what you own and how it has grown, across all your accounts. You can add your other investments, your house and your mortgage, and see your whole net worth in one place.
 
-**Wealthfolio offers updates of its own.** This add-on was tested with Wealthfolio 3.14.1. Choose **Remind me later** until the add-on has been tested with the new version. To stop the question, open Settings, then General, and switch off **Enable automatic update checks**.
+Wealthfolio is made by Teymz Inc., not by us. It also sells an optional subscription called Wealthfolio Connect. **You don't need it for this add-on.**
 
-To run Wealthfolio in Docker, follow its own `compose.yml`, which requires a secret key and a password. Bind it to `127.0.0.1` to keep it on your computer.
+---
 
-## Every month
+# Get started
 
-1. Open **NDEX Importer** from the add-ons menu in the sidebar. It lists the reports to export from NDEX, with their dates, and shows when a month is ready. Reports that you export before that are asked for again. The first time, start the Client Activity Report on the day your accounts were opened, and the Monthly Rate of Return Report in that month. **Both start there every time after,** so a correction always comes with the trade it corrects, and no month is left out. What you imported before is recognized and stays. An activity report that starts later is refused.
-2. Export them as PDF, in one file or several, and drop them in together. Leave the activity report on **Account Currency** and **Process Date**, and the return and position reports in Canadian dollars. Keep **Display closed accounts** and **Display accounts with zero (0) balances** ticked. Never tick **Display confidential client/account Ids**: a report with shortened account numbers is refused. The activity and position reports must end on the same day, or the household's units and cash cannot be checked. They do if you leave their end on **Current Date**, which is the last business day that NDEX has finished.
+Plan about half an hour the first time. You need a Mac or a Windows computer, and your sign-in for the NDEX website.
 
-   Best added every month, although an import works without them: the Realized and Unrealized Gain and Loss Reports. They [fill in book costs](#book-costs-of-securities-that-were-transferred-in), and their figures for each account are compared with yours. Start the realized gains on the same day as the activity report, and leave their end on **Current Date** too. The unrealized gains have no dates to choose, and end there by themselves.
-3. Read the preview. The import stays disabled while a figure disagrees. Two things do not stop it: a check that was left out, which starts with "Not checked", and a difference from the two optional reports.
-4. Import, and keep the window open until the results appear. The add-on reads everything back and compares it with NDEX again.
+## 1. Install Wealthfolio
 
-The rest runs by itself. It refreshes prices, compares month-ends with NDEX, recalculates returns, and updates the retirement plan. You see what changed since the last update, split into money added and gains. Each step shows whether it finished or needs a look. The first time, older months may need a look, the change is counted from the month-end before, and the retirement plan is skipped until you have filled it in. A step that fails does not undo the import: fix the cause, then update again.
+Go to **[wealthfolio.app/download](https://wealthfolio.app/download)** on the computer you want to use. The iPhone, iPad and Android apps can't do this part.
 
-If Wealthfolio already holds data, back it up before the first import. **After the first import, leave it open and online for a few more minutes.** It then looks up each security's asset class, sector and region, and does that only once. If it is interrupted, choose **Add classifications** on the security's page. Then make a backup: open Settings, then Backup & export, and choose **Back up now**. Wealthfolio makes none by itself.
+<details open>
+<summary><strong>On a Mac</strong> (macOS 12 or later)</summary>
 
-If an import is cut off, drop the same reports in again to finish it, or undo it. An undo that is cut off can be repeated.
+1. Find out which Mac you have: open the **Apple menu** in the top left corner and choose **About This Mac**. If it says **Chip: Apple**, you need the **Apple silicon** version. If it says **Processor: Intel**, you need the **Intel** version.
+2. Download that version and open the file.
+3. Drag Wealthfolio into your **Applications** folder, then open it from there.
 
-**If your Wealthfolio profile has a password,** it locks after five minutes without a click or key press outside the add-on's page, and whenever the Mac sleeps, its screen is locked or another user is switched to. That stops an import or update, and you lose changes on the Retirement page that you have not saved. During long work, click Wealthfolio's sidebar now and then.
+Install the latest macOS and Safari updates first. Wealthfolio uses Safari's engine, and reading PDFs needs Safari 17.4 or later.
+</details>
 
-**Past updates** keeps the main figures of the last update for each day your figures reached, as they were at the time.
+<details open>
+<summary><strong>On Windows</strong> (Windows 10 or later)</summary>
 
-NDEX has no way to send reports by itself, so exporting them stays a manual step.
+1. Download the Windows version. Almost every PC needs **x64**. Only PCs with a Snapdragon or other ARM processor need **ARM64**.
+2. Open the file and follow the steps.
+3. If Windows says **"Windows protected your PC"**, choose **More info** and check that the publisher is **Teymz Inc.** Only then choose **Run anyway**. If it shows another name, stop and download it again from the address above.
 
-When two reports disagree about the same days, the newer one counts: the one that ends later or, if both end on the same day, the one NDEX printed last. An older report that you drop in again is left out, with a note. **Undo** removes the most recent import; the accounts it created stay.
+We have tested this add-on on a Mac, but not on Windows yet. Tell us how it goes.
+</details>
 
-**You can edit imported activities in Wealthfolio.** An edit that changes cash, units or the security makes Wealthfolio differ from NDEX, so the next import stops and names it. The same happens when you move an activity to another account. Take the change back, then import. If that is hard, delete the activity: the next import brings it back as NDEX has it. Your notes stay, except on what you delete. A note on a trade that NDEX cancels can be lost.
+**The first time you open Wealthfolio,** choose **Canada** as your region, then check that the currency is **CAD**.
 
-**Wealthfolio's Data Health page may show notes after an import.** "Incomplete cost basis" means [missing book costs](#book-costs-of-securities-that-were-transferred-in). "Negative balance" usually means that NDEX dated a purchase a day or a few days before the money for it arrived. "Price updates needed" also appears after a Canadian holiday, because Wealthfolio counts every weekday as a trading day. It goes away with the next prices.
+If it offers an update later, choose **Remind me later** until we have tested the add-on with it. We tested with Wealthfolio 3.14.1.
 
-**When NDEX closes an account, hide it in Wealthfolio instead of archiving it.** Open Settings, then Accounts, and choose **Hide** in the account's menu. The activity report marks it "(CLOSED)". An add-on cannot read an archived account, so part of your history would be missing. Returns then stop with a message until you restore the account, and so does an import that still lists it. The Retirement page goes on without it, and names it.
+## 2. Add NDEX Importer
 
-**Show a company's accounts apart.** NDEX does not say who owns an account, so everything outside a registered plan starts in the group "Non-registered". Open Settings, then Accounts, choose **Edit** in the account's menu and type the company's name under **Account group**. Later imports keep it. The Retirement page asks for the owner separately.
+You received the add-on as one file, named `ndex-importer-` with a version number and `.zip`. **Don't open or unzip it.**
 
-## Book costs of securities that were transferred in
+1. In Wealthfolio, open **Settings**, then **Add-ons**.
+2. Choose **Install from file**, and pick the ZIP file.
+3. Wealthfolio now lists everything the add-on may do. Take a moment to read it.
+4. Under **Network hosts** there is one website: `www.bankofcanada.ca`, for exchange rates. Tick it.
+5. Choose **Approve & install**.
 
-NDEX's activity report often leaves out what a security had cost when it came from another broker, and the preview says how many are missing. Without that cost, Wealthfolio overstates your gains: a security you still hold shows too much profit, and one you have sold since counts everything the sale brought in as a realized gain. The dashboard and Holdings add that to the gain of any units you still hold. The gains per account, this add-on's returns and the Retirement page do not use book costs.
+Wealthfolio warns that the add-on has **extensive access to sensitive financial data**. That is true: it writes your accounts and transactions, so it has to be able to read them. [Here is why you can still trust it](#is-it-safe), and how to check.
 
-**The Realized and Unrealized Gain and Loss Reports settle most of them.** They show what the units you sold, or still hold, had cost, and the add-on works out the transfer's cost from that. It needs both of them, and an activity report that ends on the same day. Start that one and the realized gains on the day your accounts were opened. It fills in a cost only when NDEX's figures settle it and do not contradict each other, and keeps where it came from.
+<details>
+<summary>On a Mac, the ZIP file turned into a folder?</summary>
 
-- **For a new import,** drop these two in with the others.
-- **For transfers you already imported,** export all three again, the activity report and the realized gains with their end on **Current Date**, and drop them in together. An older activity report can lack a change that the other two already count. The import adds what is new, and replaces only the transfers that lack a cost.
+Safari can unzip downloads by itself. In Safari, open **Settings**, then **General**, switch off **Open "safe" files after downloading**, and download the file again.
+</details>
 
-Later imports keep the cost, also without these two. Still, add them every month: when NDEX corrects something that a cost was worked out from, only newer ones put it right.
+## 3. Get your reports from NDEX
 
-**One correction needs you.** NDEX can correct a cost weeks after the units arrived, with rows of its own that name no transfer. The cost in Wealthfolio then stays as it was, and **Book cost** in the preview shows the difference. Ask your advisor which figure is right. If it is not the one in Wealthfolio, change it there as described below.
+Sign in to the NDEX website as you always do, and open **Reports**. NDEX can't create a long Activity Report together with the others, so **do this twice and save two PDFs:**
 
-**If one stays missing, enter it yourself.** Under Activities, search for the security, open its **Transfer In** and enter the figure under **Cost Basis**. It is the cost of **one unit**: Wealthfolio multiplies it by the quantity. Later imports keep it.
+| | Tick these reports |
+|---|---|
+| **First PDF** | Activity Report |
+| **Second PDF** | Position Report, Realized Gain and Loss Report, Unrealized Gain and Loss Report, Monthly Rate of Return (ROR) |
 
-These are NDEX's figures. Before you use them for taxes, make sure that NDEX received the original cost from your previous broker. Wealthfolio's cost can end up above NDEX's, because it adds reinvested distributions and NDEX leaves them out.
+Use these settings both times:
 
-## Compare month-end values
+| Setting | Choose |
+|---|---|
+| **Display confidential client/account Ids** | **Off.** With shortened account numbers, the import can't work |
+| **Display closed accounts** | On |
+| **Display accounts with zero (0) balances** | On |
+| **Activity Report** | Account Currency, and Process Date |
+| **Start date** | The day your accounts were opened, and for the Monthly Rate of Return that month. Use the same ones every time |
+| **End date** | Current Date. For the Monthly Rate of Return: last month |
+| **Monthly Rate of Return** | Tick **Monthly** |
+| **Position and return reports** | In Canadian dollars |
 
-Every update does this. To repeat it alone, choose **Compare with NDEX**. It needs the monthly return report or a position report, reads your data and changes nothing.
+Then choose **Create** at the bottom of the page. A long history can take a few minutes.
 
-For each month, it values the holdings at that day's closing prices and shows the difference from NDEX. "Within the day's prices" means NDEX's figure falls between the values at the day's lowest and highest prices. A day without a price or rate uses the one before, up to a week old. After that, the month gets no total.
+## 4. Import them
 
-**Exchange rates.** The add-on uses the Bank of Canada's rates once you approve that host. Otherwise it uses Wealthfolio's, which can be a day off.
+1. Open **NDEX Importer** in Wealthfolio's sidebar.
+2. Drop in both PDFs **together**.
+3. Read the preview. It shows the reports it found, the checks against NDEX's figures, and what will change. Nothing has been saved yet.
+4. If all is well, import. Then leave Wealthfolio open and online for a few minutes, while it looks up prices.
 
-**Prices that disagree with your trades.** Price providers rescale old prices after a split or similar event. If it happened after you sold, your reports do not show it, and the old values come out wrong. The add-on names the security. Look up the exact date and ratio, then add a Split in Wealthfolio, in an account that held it.
+**Then make a backup:** open **Settings**, then **Backup & export**, and choose **Back up now**. Wealthfolio doesn't make one by itself. If you already used Wealthfolio before, make one before the import too.
 
-## NDEX Returns & Fees
+Welcome to your portfolio. Next month, repeat steps 3 and 4.
 
-Open **NDEX Returns & Fees** from the add-ons menu. A monthly update fills it in, or choose **Calculate**. It reads your data and changes none of it.
+---
 
-- **Checked against NDEX** puts NDEX's printed returns beside the calculated ones.
-- **Fees** lists what you paid each year, by kind, and what it took off your return.
+# Is it safe?
 
-For your returns over time, and what the same money would have done in other portfolios, use the separate **Portfolio Comparison** add-on. Its returns can differ a little from the calculated ones here, because it uses Wealthfolio's exchange rates.
+You should ask that about anything that touches your finances. You don't have to take our word for it: below, you can check it yourself.
 
-Fix any prices the page flags first, because they affect your returns. The page lists its methods under **How these figures are calculated**; the reasons are in [Architecture](docs/architecture.md#how-returns-are-calculated).
+| What protects you | How |
+|---|---|
+| **Your reports stay with you** | The PDFs are read on your own computer. They are not uploaded, to us or to anyone else. |
+| **We receive nothing** | There is no account, no tracking and no server of ours. |
+| **It never asks for a password** | You sign in to NDEX yourself, in your own browser. The add-on has no connection to NDEX or to your advisor. |
+| **It can't touch your money** | It only works inside Wealthfolio, which is a record of your portfolio. It can't trade or move anything. |
+| **It is fenced in** | Wealthfolio runs every add-on in a sealed-off space without an internet connection of its own. An add-on can only ask Wealthfolio to contact the websites that you approved. |
 
-## Retirement
+## Check it yourself
 
-Open **Retirement** from the add-ons menu. It shows who owns what, projects your plan to an age you choose, and tests it under worse conditions. It sends nothing online and changes no account.
+**1. Read the list before you install.** Wealthfolio shows each permission and every website an add-on wants to contact. For this one, there should be exactly one: `www.bankofcanada.ca`. It receives a range of dates, and nothing about you. To see the list again, open **Settings**, then **Add-ons**, and choose the eye icon on NDEX Importer.
 
-It needs some facts that are in no report:
+**2. Pull the plug.** This is the clearest test, and anyone can do it:
 
-- **The owner of each account:** Personal, Spouse, Joint, OpCo or HoldCo. The add-on never guesses, because tax depends on it.
-- **Your birth month, house and mortgage.** If Wealthfolio already holds the house and mortgage, the form offers to copy their values. To add them there, open Holdings, then **Assets**, choose **Add Asset** and **Property**, and tick **Create and link a mortgage**. For a fixed rate in Canada, open **More options** and set **Interest calculation** to **Compounded semiannually**.
-- **Your QPP pension at 65,** from your Statement of Participation.
-- **Your tax rates.** They start at example values, and the page lists the ones you have not changed.
+1. Turn off Wi-Fi, and unplug the network cable if you have one.
+2. Drop your PDFs into NDEX Importer.
+3. The full preview appears, with all the checks. So your reports were read on your computer, because there was no way out.
 
-Read the rest of the form too, because the page does not list everything that is still at its starting value: yearly savings, your spouse's pensions and, if you plan to sell the house, the selling costs and the price of your next home.
+Turn Wi-Fi on again before you import, because Wealthfolio then looks up your securities and prices.
 
-Corporate tax balances (CDA, GRIP, RDTOH) are kept as a dated record. No calculation uses them.
+**3. Say no to the Bank of Canada.** Leave its box empty, and the add-on can't contact any website at all, now or later. It then uses Wealthfolio's exchange rates, which can be a day off.
 
-**This is not a tax calculation or financial advice.** Taxes are flat rates that you choose. What is left out is listed under **How these figures are calculated** and in [Architecture](docs/architecture.md#how-the-retirement-projection-works).
+**4. Try it with an empty Wealthfolio first.** If you have only just installed it, there is nothing in it to lose.
 
-**Load from a file** fills in the form from a JSON file, so you can keep your figures outside Wealthfolio. Numbers go in quotes, and fields you leave out get their starting value. So load the file first and type the rest afterwards: loading replaces everything on the form except the account owners. After saving the plan, choose **Update prices and results** in NDEX Importer once more, so that the saved update includes it. `src/retirement/plan.ts` lists the fields. Keep the file in `private/`, which Git ignores.
+**5. Ask someone technical.** The protection comes from Wealthfolio, not from us, and its source code is public. They can look at [the page every add-on runs in](https://github.com/wealthfolio/wealthfolio/blob/v3.14.1/apps/frontend/addon-sandbox.html) and see that it allows no connections at all (`connect-src 'none'`). The permissions and the one website are in `manifest.json`, inside the ZIP file.
 
-```json
-{ "birthMonth": "1975-04", "retirementAge": "60", "homeValue": "500000", "houseAsOf": "2026-06" }
-```
+## What does go online
 
-## Ask an AI assistant
+To be complete: **Wealthfolio itself** looks up prices, so it sends the ticker symbols of your investments to its price providers, but not the amounts. It also checks for updates, for itself and for your add-ons.
 
-Two servers let an assistant such as Claude read your finances over MCP. Neither can change anything, as long as you give Wealthfolio's a **Read-only** token. Both are off until you set them up. **Whatever the assistant reads is sent to the company that runs it.**
+If you choose to connect an AI assistant to Wealthfolio, that assistant sends what it reads to the company that runs it. This is off unless you set it up.
 
-| Server | Answers questions about |
-| --- | --- |
-| Wealthfolio's own | Accounts, holdings, activities, income, net worth |
-| `ndex-mcp.mjs`, from this project | Returns checked against NDEX, fees, the retirement plan and what-if questions |
+## What you can do
 
-### The add-on's analytics
+- Get the ZIP file only from us, or from someone you trust who got it from us.
+- Back up after each import, and keep the backup somewhere safe. It holds your financial history.
+- Lock your computer with a password. Anyone who can open Wealthfolio can see what you own.
 
-After an update, choose **Save analytics file** and keep `ndex-analytics.json` in a folder of its own. Next time, save over it. The file holds totals, returns by period, month-end values, what each owner has by account type, and your retirement plan with birth months. It holds no account names or numbers, holdings or transactions.
+---
 
-`pnpm run package` also writes `dist/ndex-mcp.mjs`. It opens only that file or folder. To add it to Claude Code, use full paths:
+# Questions
 
-```bash
-claude mcp add ndex-analytics -- node /full/path/to/wealthfolio-ndex/dist/ndex-mcp.mjs /full/path/to/folder
-```
+<details>
+<summary><strong>It says "This cannot be imported yet"</strong></summary>
 
-This works in the folder where you run it. Add `--scope user` after `add` to use it in every folder. For another assistant, give it the same command: `node`, then the two paths.
+The reason is written below it. Usually a setting in step 3 was different, for example shortened account numbers or a start date that is too late. Nothing has been saved, so correct it, create the reports again and drop them in.
 
-The server reads the newest file for every question, and every answer says which date it is for.
+If it says that an activity code is not known, your reports contain a kind of transaction the add-on has not seen before. Tell us the code. **Please don't send us your reports.**
+</details>
 
-It has three tools: `portfolio_summary`, `investment_returns` and `retirement_projection`. The last one can try other assumptions, such as an earlier retirement, without saving them. Answers never include birth months.
+<details>
+<summary><strong>What is the Retirement page?</strong></summary>
 
-### Wealthfolio's own server
+An early draft, built for a household in Quebec. It uses the Quebec Pension Plan (QPP), not the CPP. If you live elsewhere, ignore its results.
+</details>
 
-In the Mac app:
+<details>
+<summary><strong>How do I install a new version?</strong></summary>
 
-1. Open Settings, then **AI agent access**, and switch it on.
-2. Choose **Start**, and turn on **Start automatically with Wealthfolio**. Otherwise it is off again after every restart.
-3. Choose **Create token**, enter a name and keep **Read-only**. Copy the token, which is shown only once. It ends after 90 days unless you choose another time.
+Install the new ZIP over the old one, in the same way, and tick `www.bankofcanada.ca` again. **Don't remove the old version first.** That deletes its import history, and earlier imports can no longer be undone.
+</details>
 
-Then connect Claude Code. Use the address the page shows, if it is a different one:
+<details>
+<summary><strong>How do I take it all out again?</strong></summary>
 
-```bash
-claude mcp add --transport http wealthfolio http://127.0.0.1:8639/mcp --header "Authorization: Bearer YOUR_TOKEN"
-```
+Choose **Undo** in NDEX Importer first, for each import, starting with the newest. Then remove the add-on in Settings, then Add-ons. The empty accounts stay, and you can delete those in Settings, then Accounts.
+</details>
 
-This too works in the folder where you run it, unless you add `--scope user` after `add`.
+<details>
+<summary><strong>Can I use the numbers for my taxes?</strong></summary>
 
-In Docker, set `WF_MCP_ENABLED=true`, which needs a password, and use your server's address with `/mcp`.
+No. Use the tax slips and reports from your advisor's firm.
+</details>
 
-This server works only while Wealthfolio is open and unlocked. It shows account names and transaction texts. **Both can contain NDEX account numbers,** and renaming the accounts changes only the names.
+<details>
+<summary><strong>Where are all the details?</strong></summary>
 
-## Commands
+In the [full guide](docs/guide.md): book costs, closed accounts, company accounts, AI assistants, and everything for developers. The methods are explained in [Architecture](docs/architecture.md), and the transaction codes in [NDEX activity codes](docs/transaction-codes.md).
+</details>
 
-| Command | Purpose |
-| --- | --- |
-| `pnpm test` | All tests that can run on this computer |
-| `pnpm run test:private` | Tests on real reports only; fails if they are missing |
-| `pnpm reconcile <folder>` | Reconciles reports without Wealthfolio. Prints counts only, unless you add `--details` |
-| `pnpm run build:mcp` | Builds only `dist/ndex-mcp.mjs` |
-| `pnpm sample <folder>` | Writes PDFs for an invented household |
-| `pnpm run type-check` | Type check |
+---
 
-### Test against a real Wealthfolio
+<p align="center">
+  <img src="docs/images/transistor-software.png" width="40" alt=""><br>
+  Made by <a href="https://www.transistorsoft.com">Transistor Software</a>
+</p>
 
-Use an empty, throwaway server with CAD as its currency, built from the tag of the version you use. Wealthfolio's main branch is ahead of its releases but shows the same version number. The test imports, runs the monthly update, compares Wealthfolio's own holdings with the reports, repeats the import, and undoes it.
-
-```bash
-NDEX_LIVE_URL=http://127.0.0.1:8088 NDEX_LIVE_REPORTS=data/sample pnpm vitest run tests/live
-```
-
-For a server without internet access, add `NDEX_LIVE_US_MIC=XNYS`. The test then supplies an exchange rate and a US listing, which the server cannot look up.
-
-To check every month-end and return as well, use real reports and add `NDEX_LIVE_PRICES=1`. The server then looks up your tickers online. The test asks the Bank of Canada for rates.
-
-## Private data
-
-- `private/`, `data/`, analytics files, Wealthfolio's databases, and every PDF, CSV and Excel file are ignored by Git.
-- Tests use an invented household with securities you do not hold. Tests on real reports read `private/expected.json` and are skipped without it. One of them checks every file Git would take for account numbers, names, account labels, securities and amounts from your reports. **Run `pnpm run test:private` before each commit.**
-- `src/normalization/securities.ts` names three ETFs, because the import needs to know that they trade on Cboe Canada.
-
-`private/expected.json` holds the folder of your reports and the figures they must match. See `tests/reports/real-reports.test.ts` for the fields.
-
-## More
-
-- [Architecture, limits and plan](docs/architecture.md)
-- [NDEX activity codes](docs/transaction-codes.md)
-- Proposal to NDEX for a read-only API: [one-page summary](docs/client-data-summary.pdf), and the technical example as [PDF](docs/ndex-api-example.pdf) and [text](docs/ndex-api-example.md)
+<sub>A test version, provided as is and without any guarantee. It is not financial, investment or tax advice. Always compare important figures with the statements from your advisor's firm. NDEX Importer is an independent project. It is not affiliated with, or endorsed by, NDEX Systems or Teymz Inc. Wealthfolio is a trademark of Teymz Inc. NDEX is named only to say which reports this add-on reads. © 2027 Transistor Software.</sub>
