@@ -17,3 +17,7 @@ ndex-analytics*.json
 *.db-*
 *.wfbackup
 *.wfrec
+
+# Never, in any project.
+.env
+.env.*
