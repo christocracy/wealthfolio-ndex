@@ -6,6 +6,9 @@ dist/
 private/
 data/
 *.pdf
+# Only these two, which have invented data.
+!/docs/client-data-summary.pdf
+!/docs/ndex-api-example.pdf
 *.csv
 *.xls*
 ndex-analytics*.json

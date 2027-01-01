@@ -208,3 +208,4 @@ To check every month-end and return as well, use real reports and add `NDEX_LIVE
 
 - [Architecture, limits and plan](docs/architecture.md)
 - [NDEX activity codes](docs/transaction-codes.md)
+- Proposal to NDEX for a read-only API: [one-page summary](docs/client-data-summary.pdf), and the technical example as [PDF](docs/ndex-api-example.pdf) and [text](docs/ndex-api-example.md)
