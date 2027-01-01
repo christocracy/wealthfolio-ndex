@@ -17,6 +17,10 @@ Does your investment advisor give you access to the NDEX website? Then you have 
 
 > **This is a test version.** So far it has been tested with the reports of one household. Yours may contain something it has not seen before. If so, it stops and says so. It does not guess.
 
+<p align="center"><img src="docs/images/wealthfolio-dashboard.png" alt="Wealthfolio's dashboard: the value of all accounts over time, with the accounts and holdings below it"></p>
+
+<p align="center"><sub>An invented portfolio, imported from invented NDEX reports with this add-on. So are all the others on this page.</sub></p>
+
 ## What you get
 
 - **Your whole history, in one go.** Accounts, trades, dividends, fees and transfers, with no typing.
@@ -26,11 +30,15 @@ Does your investment advisor give you access to the NDEX website? Then you have 
 - **A few minutes a month.** Drop in the new reports. What is already there is recognized and not added twice.
 - **An Undo button,** if you change your mind about an import.
 
+<p align="center"><img src="docs/images/returns-and-fees.png" alt="The fees of each year: management fees, custody fees, withdrawal fees, GST and QST, and the total"></p>
+
 ## Meet Wealthfolio
 
 [Wealthfolio](https://wealthfolio.app) is the app that shows it all. It is free and open source, you don't need an account, and your data stays in a file on your computer.
 
 It shows what you own and how it has grown, across all your accounts. You can add your other investments, your house and your mortgage, and see your whole net worth in one place.
+
+<p align="center"><img src="docs/images/wealthfolio-holdings.png" alt="Wealthfolio's list of holdings, with the quantity, price, value and return of each"></p>
 
 Wealthfolio is made by Teymz Inc., not by us. It also sells an optional subscription called Wealthfolio Connect. **You don't need it for this add-on.**
 
@@ -64,7 +72,14 @@ Install the latest macOS and Safari updates first. Wealthfolio uses Safari's eng
 We have tested this add-on on a Mac, but not on Windows yet. Tell us how it goes.
 </details>
 
-**The first time you open Wealthfolio,** choose **Canada** as your region, then check that the currency is **CAD**.
+**The first time you open Wealthfolio,** it shows four short pages:
+
+1. **Two ways to track your portfolio.** There is nothing to choose here. Choose **Continue**.
+2. **Preferences.** Choose **Canada** and **CAD**, then **Continue**.
+3. **Theme.** Pick the look you like, then **Continue**.
+4. **Wealthfolio Connect.** This is the optional subscription. Choose **Get Started** to go on without it.
+
+<p align="center"><img src="docs/images/wealthfolio-first-start.png" width="640" alt="The preferences page: 1, choose Canada. 2, choose CAD. 3, choose Continue"></p>
 
 If it offers an update later, choose **Remind me later** until we have tested the add-on with it. We tested with Wealthfolio 3.14.1.
 
@@ -72,11 +87,18 @@ If it offers an update later, choose **Remind me later** until we have tested th
 
 You received the add-on as one file, named `ndex-importer-` with a version number and `.zip`. **Don't open or unzip it.**
 
-1. In Wealthfolio, open **Settings**, then **Add-ons**.
-2. Choose **Install from file**, and pick the ZIP file.
-3. Wealthfolio now lists everything the add-on may do. Take a moment to read it.
-4. Under **Network hosts** there is one website: `www.bankofcanada.ca`, for exchange rates. Tick it.
-5. Choose **Approve & install**.
+1. In Wealthfolio, open **Settings**, the gear at the bottom left.
+2. Choose **Add-ons**, near the end of the list. You may have to scroll down.
+3. Choose **Install from file**, and pick the ZIP file. If you already have an add-on, this button is a **+** instead.
+
+<p align="center"><img src="docs/images/addon-install-file.png" alt="Wealthfolio's settings: 1, the gear. 2, Add-ons. 3, Install from file"></p>
+
+Wealthfolio now lists everything the add-on may do. Take a moment to read it, then scroll to the end:
+
+1. Under **Network hosts** there is one website: `www.bankofcanada.ca`, for exchange rates. Tick it.
+2. Choose **Approve & install**.
+
+<p align="center"><img src="docs/images/addon-install-approve.png" width="640" alt="The end of the list of permissions: 1, tick www.bankofcanada.ca. 2, choose Approve and install"></p>
 
 Wealthfolio warns that the add-on has **extensive access to sensitive financial data**. That is true: it writes your accounts and transactions, so it has to be able to read them. [Here is why you can still trust it](#is-it-safe), and how to check.
 
@@ -88,34 +110,72 @@ Safari can unzip downloads by itself. In Safari, open **Settings**, then **Gener
 
 ## 3. Get your reports from NDEX
 
-Sign in to the NDEX website as you always do, and open **Reports**. NDEX can't create a long Activity Report together with the others, so **do this twice and save two PDFs:**
+Sign in to the NDEX website as you always do, and choose **Reports** in the menu on the left. The report form opens in a window of its own.
 
-| | Tick these reports |
-|---|---|
-| **First PDF** | Activity Report |
-| **Second PDF** | Position Report, Realized Gain and Loss Report, Unrealized Gain and Loss Report, Monthly Rate of Return (ROR) |
+<p align="center"><img src="docs/images/ndex-menu.png" width="204" alt="NDEX's menu, with Reports marked under Household-based Options"></p>
 
-Use these settings both times:
+NDEX can't create a long Activity Report together with the others, so **fill in the form twice and save two PDFs, both on the same day.** Leave every setting that isn't mentioned here as it is.
 
-| Setting | Choose |
-|---|---|
-| **Display confidential client/account Ids** | **Off.** With shortened account numbers, the import can't work |
-| **Display closed accounts** | On |
-| **Display accounts with zero (0) balances** | On |
-| **Activity Report** | Account Currency, and Process Date |
-| **Start date** | The day your accounts were opened, and for the Monthly Rate of Return that month. Use the same ones every time |
-| **End date** | Current Date. For the Monthly Rate of Return: last month |
-| **Monthly Rate of Return** | Tick **Monthly** |
-| **Position and return reports** | In Canadian dollars |
+### The first PDF: your activities
 
-Then choose **Create** at the bottom of the page. A long history can take a few minutes.
+<p align="center"><img src="docs/images/ndex-first-pdf.png" width="700" alt="The top of the report form, with the six settings for the first PDF numbered from top to bottom"></p>
+
+1. **The three boxes at the top:** the first one **off**, the other two **on**. With shortened account numbers, the import can't work.
+2. **Activity Report:** tick it, and no other report.
+3. **Currency:** Account Currency.
+4. **Search by:** Process Date.
+5. **Period Start:** type the day your accounts were opened, such as 2020/01/15. Use the same day every time.
+6. **Period End:** Current Date.
+
+Then scroll to the end of the form and choose **Create**, at the bottom right. If you don't see it, scroll to the right or make the window wider. A long history can take a few minutes. Save the PDF.
+
+<p align="center"><img src="docs/images/ndex-create.png" width="400" alt="The Create button, at the bottom right of the form"></p>
+
+### The second PDF: holdings, gains and returns
+
+Go back to the form and **untick Activity Report**. Check that the three boxes at the top are still as in the first picture. Then tick these four reports:
+
+<p align="center"><img src="docs/images/ndex-second-pdf-position.png" width="720" alt="1, the Position Report"></p>
+
+1. **Position Report:** tick it. Its date stays on Current Date.
+
+<p align="center"><img src="docs/images/ndex-second-pdf-gains.png" width="720" alt="2, the Realized Gain and Loss Report. 3, its start. 4, its end. 5, the Unrealized Gain and Loss Report"></p>
+
+2. **Realized Gain and Loss Report:** tick it.
+3. **Period Start:** the same day as in the first PDF.
+4. **Period End:** Current Date.
+5. **Unrealized Gain and Loss Report:** tick it.
+
+<p align="center"><img src="docs/images/ndex-second-pdf-returns.png" width="720" alt="6, the Monthly Rate of Return Report. 7, its start. 8, its end. 9, Monthly"></p>
+
+6. **Monthly Rate of Return (ROR):** tick it. It's near the end of the form. Don't confuse it with **Rate of Return (ROR)**, which comes before it.
+7. **Period Start:** the month your accounts were opened, such as 2020/01.
+8. **Period End:** choose last month from the list.
+9. **Display:** tick **Monthly**.
+
+The position and return reports must be in Canadian dollars. If **Default Currency** gives you another one, choose Canadian dollars in their **Currency** lists.
+
+Choose **Create** again, and save the second PDF.
 
 ## 4. Import them
 
-1. Open **NDEX Importer** in Wealthfolio's sidebar.
-2. Drop in both PDFs **together**.
-3. Read the preview. It shows the reports it found, the checks against NDEX's figures, and what will change. Nothing has been saved yet.
-4. If all is well, import. Then leave Wealthfolio open and online for a few minutes, while it looks up prices.
+**Open the add-on.** Choose **Add-ons** in Wealthfolio's sidebar (1), then **NDEX Importer** (2). The pin beside it gives it a place of its own in the sidebar.
+
+<p align="center"><img src="docs/images/addon-open.png" width="480" alt="Wealthfolio's sidebar: 1, Add-ons. 2, NDEX Importer"></p>
+
+**Drop in both PDFs together,** or choose **Choose files** and select both.
+
+<p align="center"><img src="docs/images/import-drop.png" alt="The NDEX Importer page, with the box for the PDF reports at the top"></p>
+
+**Read the preview.** Nothing has been saved yet. Under **Reconciliation** you see the checks against NDEX's figures. Each one should be green:
+
+<p align="center"><img src="docs/images/import-checks.png" alt="The checks, each with a green label such as 3 of 3 exact"></p>
+
+Below it, **What will change** shows which accounts and activities you are about to add. If all is well, choose **Import**:
+
+<p align="center"><img src="docs/images/import-button.png" alt="What will change: the three accounts that will be created, and the Import button below them"></p>
+
+Then leave Wealthfolio open and online for a few minutes, while it looks up prices. After that, open the **Dashboard**.
 
 **Then make a backup:** open **Settings**, then **Backup & export**, and choose **Back up now**. Wealthfolio doesn't make one by itself. If you already used Wealthfolio before, make one before the import too.
 
@@ -137,7 +197,7 @@ You should ask that about anything that touches your finances. You don't have to
 
 ## Check it yourself
 
-**1. Read the list before you install.** Wealthfolio shows each permission and every website an add-on wants to contact. For this one, there should be exactly one: `www.bankofcanada.ca`. It receives a range of dates, and nothing about you. To see the list again, open **Settings**, then **Add-ons**, and choose the eye icon on NDEX Importer.
+**1. Read the list before you install.** Wealthfolio shows each permission and every website an add-on wants to contact. For this one, there should be exactly one: `www.bankofcanada.ca`. It receives a range of dates, and nothing about you. To see the list again, open **Settings**, then **Add-ons**, point at NDEX Importer and choose the eye icon that appears.
 
 **2. Pull the plug.** This is the clearest test, and anyone can do it:
 

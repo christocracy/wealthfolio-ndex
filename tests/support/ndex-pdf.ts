@@ -18,11 +18,13 @@ class Sheet {
   right(edge: number, y: number, text: string, size = SIZE) { this.left(edge - this.font.widthOfTextAtSize(text, size), y, text, size); }
 }
 
+/** When the reports say they were created. */
+export const CREATED = { on: "March 1, 2030", at: Date.UTC(2030, 2, 1) };
 let printed = 0;
 /** Each one is printed a second after the one before it. */
 async function document(): Promise<{ doc: PDFDocument; add: () => Sheet }> {
   const doc = await PDFDocument.create();
-  doc.setCreationDate(new Date(Date.UTC(2030, 2, 1, 0, 0, printed++)));
+  doc.setCreationDate(new Date(CREATED.at + 1000 * printed++));
   const font = await doc.embedFont(StandardFonts.Helvetica);
   return { doc, add: () => new Sheet(doc.addPage([792, 612]), font) };
 }
@@ -33,7 +35,7 @@ function titles(s: Sheet, title: string, period: string, extra: string, househol
   s.left(249.6, 552, `FOR: JANE SAMPLE (#${household})`);
   s.left(249.6, 538, period);
   s.left(560, 538, extra);
-  s.left(542.4, 514, "Created on March 1, 2030");
+  s.left(542.4, 514, `Created on ${CREATED.on}`);
 }
 
 export async function activityPdf(spec: ActivitySpec): Promise<Uint8Array> {
@@ -83,7 +85,7 @@ export async function activityPdf(spec: ActivitySpec): Promise<Uint8Array> {
 
 export type MonthSpec = [label: string, begin: string, inflows: string, outflows: string, net: string, end: string, change: string, ror: string, bench: string];
 export async function performancePdf(
-  months: MonthSpec[], summary?: { ytd: string; begin: string; end: string }, year = 2030,
+  months: MonthSpec[], summary?: { ytd: string; begin: string; end: string }, year = 2030, period = `From December 31, ${year - 1} to February 28, ${year}`,
 ): Promise<Uint8Array> {
   const { doc, add } = await document();
   if (summary) {
@@ -98,7 +100,7 @@ export async function performancePdf(
     s.right(761, 25, "1/1");
   }
   const s = add();
-  titles(s, "Household Monthly Rate of Return Report (default)", `From December 31, ${year - 1} to February 28, ${year}`, "Currency: CAD");
+  titles(s, "Household Monthly Rate of Return Report (default)", period, "Currency: CAD");
   s.right(193.9, 472.5, "Beginning Market"); s.right(378.3, 472.5, "Net Inflows/"); s.right(465.7, 472.5, "Ending Market");
   s.right(564.6, 472.5, "Change in Market"); s.right(628, 472.5, "Rate of");
   s.left(34.5, 468, "Period"); s.right(242, 468, "Inflows"); s.right(290.6, 468, "Outflows");

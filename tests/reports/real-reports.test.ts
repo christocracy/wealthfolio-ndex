@@ -21,6 +21,7 @@ import { planProblems, readPlan } from "../../src/retirement/plan";
 import { monthName, monthNumber } from "../../src/retirement/months";
 import { activityPdf, onePdf } from "../support/ndex-pdf";
 import { activity as invented } from "../support/scenario";
+import { withoutPixels } from "../support/png";
 import { lastDay } from "../../src/workflow/schedule";
 import { FakeHost } from "../support/fake-host";
 
@@ -95,7 +96,7 @@ describe.skipIf(!available)("real NDEX reports", () => {
     // Kinds and file names only, so that a failure prints nothing private.
     const leaks = published.flatMap((f) => {
       // Invented reports write a name that wraps with "\n" in it.
-      const text = readFileSync(join(root, f), "utf8").replace(/(\d),(?=\d{3})/g, "$1").replaceAll("\\n", " ");
+      const text = withoutPixels(f, readFileSync(join(root, f))).toString("utf8").replace(/(\d),(?=\d{3})/g, "$1").replaceAll("\\n", " ");
       return Object.entries(secrets).filter(([, list]) => list.some((x) => x.test(text))).map(([kind]) => `${kind}: ${f}`);
     });
     expect(leaks).toEqual([]);
